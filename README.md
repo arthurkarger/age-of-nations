@@ -1,6 +1,6 @@
-# Age of Nations — 0.0.1
+# Age of Nations — 0.0.2
 
-Protótipo exclusivo da câmera estratégica RTS. Place limpa com uma baseplate; não há personagem, NPC, combate, economia ou HUD customizado.
+Protótipo exclusivo da câmera estratégica RTS. Place limpa com uma baseplate quadriculada e referências temporárias de teste; não há personagem, NPC, combate, economia ou HUD customizado.
 
 ## Controles
 - PC: WASD/setas para mover; arraste usando botão direito ou do meio; roda do mouse para zoom.

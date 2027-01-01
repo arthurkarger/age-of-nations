@@ -77,7 +77,10 @@ UserInputService.InputChanged:Connect(function(input, processed)
 end)
 
 UserInputService.TouchStarted:Connect(function(input, processed)
-    if processed or touchPositions[input] ~= nil then return end
+    -- The default mobile controller can mark world touches as processed. We
+    -- have no game UI; only ignore processed touches near Roblox's top bar.
+    if touchPositions[input] ~= nil then return end
+    if processed and input.Position.Y < 100 then return end
     touchPositions[input] = touchPoint(input)
     table.insert(touchOrder, input)
 end)
