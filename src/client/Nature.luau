@@ -2,9 +2,22 @@
 local A = require(script.Parent.Art)
 local models = require(script.Parent.BotanicalModels)
 local Nature = {}
+local templates = game:GetService("ReplicatedStorage"):WaitForChild("NatureMeshes", 12)
 local V, T, F, M = Vector3.new, CFrame.Angles, CFrame.new, Enum.Material
 -- The exporter stores each primitive relative to the model's ground plane.
 local function plant(m, key, base, k, detail)
+    local template = templates and templates:FindFirstChild(key)
+    if template and template:IsA("MeshPart") then
+        local piece = template:Clone()
+        local heights = {oak=18, poplar=22, cedar=21, granite=6, reeds=4, heather=2.5, fern=2.5}
+        local scale = heights[key] * k / math.max(piece.Size.Y, 0.01)
+        piece.Size *= scale
+        piece.PivotOffset = CFrame.identity
+        piece.CFrame = base * F(0, piece.Size.Y * 0.5, 0)
+        piece.CastShadow = not detail
+        piece.Parent = m
+        return
+    end
     for _, v in models[key] do
         local shape = if v[2] == "wedge" then "wedge" else Enum.PartType[v[2]]
         local localCF = F(v[8] * k, v[9] * k, v[10] * k, table.unpack(v, 11, 19))
