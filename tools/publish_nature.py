@@ -54,6 +54,18 @@ def main():
         raise SystemExit('Unexpected universe or place')
     universe = request(API + f'cloud/v2/universes/{UNIVERSE}', headers={'x-api-key': key})
     owner_path = universe.get('creator', '')
+    if not owner_path:
+        owner_path = universe.get('owner', '')
+    if isinstance(owner_path, dict):
+        owner_path = owner_path.get('path') or owner_path.get('user') or owner_path.get('group') or ''
+    if not owner_path:
+        for k in ('creatorUser', 'creatorGroup', 'user', 'group'):
+            candidate = universe.get(k)
+            if isinstance(candidate, str) and re.fullmatch(r'(users|groups)/[0-9]+', candidate):
+                owner_path = candidate
+                break
+    if not owner_path:
+        print('Universe response fields:', ','.join(sorted(universe.keys())))
     if not isinstance(owner_path, str) or not re.fullmatch(r'(users|groups)/[0-9]+', owner_path):
         raise SystemExit('Could not verify experience owner from Open Cloud')
     kind, creator = owner_path.split('/')
