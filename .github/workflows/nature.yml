@@ -1,0 +1,26 @@
+name: Age of Nations - Nature model
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'assets/AON_Nature.glb'
+      - '.github/workflows/nature.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nature-3974205397
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check model access for the owner of Age of Nations
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 tools/publish_nature.py
