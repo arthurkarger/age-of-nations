@@ -49,17 +49,44 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write('publish='+str(cfg['publishEnabled']).lower()+'\n')
           PY
-      - name: Check secret without exposing its value
+      - name: Check secret and Roblox permission without exposing its value
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
         run: |
-          if [ -n "$ROBLOX_API_KEY" ]; then
-            echo "ROBLOX_API_KEY is configured" >> "$GITHUB_STEP_SUMMARY"
-            echo "ROBLOX_API_KEY is configured"
-          else
-            echo "::warning::ROBLOX_API_KEY is not configured"
-            echo "ROBLOX_API_KEY is missing" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          key = os.environ.get('ROBLOX_API_KEY', '')
+          def report(message):
+              print(message)
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+                  f.write(message + '\n')
+          if not key:
+              report('ROBLOX_API_KEY is missing')
+              raise SystemExit(0)
+          report('ROBLOX_API_KEY is configured')
+          request=urllib.request.Request('https://apis.roblox.com/api-keys/v1/introspect',
+              data=json.dumps({'apiKey': key}).encode(),
+              headers={'Content-Type':'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  info=json.load(response)
+          except urllib.error.HTTPError as e:
+              report('Roblox credential check returned HTTP '+str(e.code))
+              raise SystemExit(0)
+          except Exception:
+              report('Roblox credential check unavailable')
+              raise SystemExit(0)
+          if info.get('enabled') is not True or info.get('expired') is not False:
+              report('Roblox API key is not confirmed active')
+              raise SystemExit(0)
+          report('Roblox API key is active')
+          allowed=any(s.get('name')=='universe-places'
+                      and 'write' in s.get('operations', [])
+                      and {str(u) for u in s.get('universeIds', [])}=={'3974205397'}
+                      for s in info.get('scopes', []))
+          report('Target-only Places write scope confirmed' if allowed else
+                 'Target-only Places write scope could not be confirmed')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: AgeOfNations-Place
