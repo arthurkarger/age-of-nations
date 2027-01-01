@@ -1,0 +1,83 @@
+name: Age of Nations - Build and Publish
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'default.project.json'
+      - 'release.json'
+      - '.github/workflows/roblox.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: age-of-nations-11105591399
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rojo
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 60 https://github.com/rojo-rbx/rojo/releases/download/v7.6.1/rojo-7.6.1-linux-x86_64.zip -o "$RUNNER_TEMP/rojo.zip"
+          echo "a9542a713036897fdbd0173e7a105ea409658333133c949025fcb6f1a7ca909d  $RUNNER_TEMP/rojo.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/rojo.zip" -d "$RUNNER_TEMP/rojo"
+          chmod +x "$RUNNER_TEMP/rojo/rojo"
+          echo "$RUNNER_TEMP/rojo" >> "$GITHUB_PATH"
+      - name: Build Age of Nations place
+        run: rojo build default.project.json -o AgeOfNations.rbxlx
+      - name: Validate place and destination
+        id: target
+        run: |
+          python3 - <<'PY'
+          import json, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          cfg=json.loads(Path('release.json').read_text())
+          assert cfg['universeId']==3974205397 and cfg['placeId']==11105591399
+          assert isinstance(cfg['publishEnabled'],bool)
+          project=json.loads(Path('default.project.json').read_text())
+          assert project['servePlaceIds']==[11105591399]
+          root=ET.parse('AgeOfNations.rbxlx').getroot()
+          assert root.tag=='roblox' and root.get('version')=='4'
+          assert any(i.get('class')=='Script' for i in root.iter('Item'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('publish='+str(cfg['publishEnabled']).lower()+'\n')
+          PY
+      - name: Check secret without exposing its value
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: |
+          if [ -n "$ROBLOX_API_KEY" ]; then
+            echo "ROBLOX_API_KEY is configured" >> "$GITHUB_STEP_SUMMARY"
+            echo "ROBLOX_API_KEY is configured"
+          else
+            echo "::warning::ROBLOX_API_KEY is not configured"
+            echo "ROBLOX_API_KEY is missing" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgeOfNations-Place
+          path: AgeOfNations.rbxlx
+          if-no-files-found: error
+      - name: Publish only to Age of Nations Place
+        if: steps.target.outputs.publish == 'true'
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$ROBLOX_API_KEY"
+          curl -fsS --retry 2 --max-time 20 'https://apis.roblox.com/universes/v1/places/11105591399/universe' | jq -e '.universeId == 3974205397' >/dev/null
+          code=$(curl -sS --max-time 120 -o response.json -w '%{http_code}' -X POST -H "x-api-key: $ROBLOX_API_KEY" -H 'Content-Type: application/xml' --data-binary @AgeOfNations.rbxlx 'https://apis.roblox.com/universes/v1/3974205397/places/11105591399/versions?versionType=Published')
+          if [[ "$code" != 2* ]]; then
+            echo "::error::Roblox returned HTTP $code"
+            jq -c '{code,message}' response.json || true
+            exit 1
+          fi
+          version=$(jq -er '.versionNumber | select(type=="number" and .>0)' response.json)
+          echo "Published Age of Nations to Place 11105591399, version $version" >> "$GITHUB_STEP_SUMMARY"
