@@ -49,9 +49,12 @@ def main():
             print('Roblox scope:', name, 'operations:', ','.join(scope.get('operations', [])))
     if not any(s.get('name') in ('asset', 'assets') and 'write' in s.get('operations', []) for s in scopes):
         raise SystemExit('Missing asset:write. No model uploaded.')
-    games = request(f'https://games.roblox.com/v1/games?universeIds={UNIVERSE}')['data']
-    if len(games) != 1 or games[0]['id'] != UNIVERSE or games[0]['rootPlaceId'] != 11105591399:
+    place = request(API + 'universes/v1/places/11105591399/universe')
+    if int(place.get('universeId', 0)) != UNIVERSE:
         raise SystemExit('Unexpected universe or place')
+    games = request(f'https://games.roblox.com/v1/games?universeIds={UNIVERSE}')['data']
+    if len(games) != 1 or int(games[0]['id']) != UNIVERSE:
+        raise SystemExit('Could not verify experience owner')
     owner = games[0]['creator']
     field = {'User': 'userId', 'Group': 'groupId'}[owner['type']]
     creator = str(int(owner['id']))
