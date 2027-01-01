@@ -1,78 +1,109 @@
---!strict
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 Players.CharacterAutoLoads = false
-local config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
-
--- Only a test surface; this place intentionally has no gameplay systems.
-local baseplate = Instance.new("Part")
-baseplate.Name = "Baseplate"
-baseplate.Anchored = true
-baseplate.Size = Vector3.new(config.MapSize, 1, config.MapSize)
-baseplate.Position = Vector3.new(0, -0.5, 0)
-baseplate.Color = Color3.fromRGB(108, 126, 100)
-baseplate.Material = Enum.Material.SmoothPlastic
-baseplate.TopSurface = Enum.SurfaceType.Smooth
-baseplate.BottomSurface = Enum.SurfaceType.Smooth
-baseplate.Parent = Workspace
-
--- Temporary camera-test reference grid. Collision-free and intentionally
--- separate from future game terrain. High contrast makes panning and zoom
--- obvious even on a small screen.
-local guides = Instance.new("Folder")
-guides.Name = "CameraTestGuides"
-guides.Parent = Workspace
-
-local function guide(name: string, size: Vector3, pos: Vector3, color: Color3): Part
-    local part = Instance.new("Part")
-    part.Name = name
-    part.Anchored = true
-    part.CanCollide = false
-    part.CanTouch = false
-    part.CanQuery = false
-    part.CastShadow = false
-    part.Material = Enum.Material.SmoothPlastic
-    part.TopSurface = Enum.SurfaceType.Smooth
-    part.BottomSurface = Enum.SurfaceType.Smooth
-    part.Size = size
-    part.Position = pos
-    part.Color = color
-    part.Parent = guides
-    return part
-end
-
-local half = config.MapSize / 2
-local gridHalf = math.floor(half / 24) * 24
-for coord = -gridHalf, gridHalf, 24 do
-    local major = math.abs(coord % 96) < 0.01
-    local width = if major then 0.55 else 0.3
-    local lineColor = if major then Color3.fromRGB(173, 188, 154) else Color3.fromRGB(76, 93, 73)
-    guide("GridX", Vector3.new(width, 0.04, config.MapSize), Vector3.new(coord, 0.03, 0), lineColor)
-    guide("GridZ", Vector3.new(config.MapSize, 0.04, width), Vector3.new(0, 0.035, coord), lineColor)
-end
-
-guide("NorthSouthAxis", Vector3.new(0.9, 0.06, config.MapSize), Vector3.new(0, 0.05, 0), Color3.fromRGB(214, 196, 138))
-guide("EastWestAxis", Vector3.new(config.MapSize, 0.06, 0.9), Vector3.new(0, 0.055, 0), Color3.fromRGB(214, 196, 138))
-
-local function marker(name: string, x: number, z: number, color: Color3)
-    local post = guide(name, Vector3.new(7, 8, 7), Vector3.new(x, 4, z), color)
-    post.CastShadow = true
-end
-marker("Center", 0, 0, Color3.fromRGB(224, 194, 107))
-marker("North", 0, -34, Color3.fromRGB(87, 170, 219))
-marker("East", 34, 0, Color3.fromRGB(219, 108, 84))
-marker("South", 0, 34, Color3.fromRGB(105, 177, 135))
-marker("West", -34, 0, Color3.fromRGB(179, 142, 217))
-
--- A fresh published place has no legacy avatars; remove any character that
--- might have been spawned by Studio's play-test initialization.
-local function clearCharacter(player: Player)
-    if player.Character then
-        player.Character:Destroy()
+local function clear(p)
+    if p.Character then
+        p.Character:Destroy()
     end
 end
-for _, player in Players:GetPlayers() do
-    clearCharacter(player)
+Players.PlayerAdded:Connect(clear)
+for _, p in Players:GetPlayers() do
+    clear(p)
 end
-Players.PlayerAdded:Connect(clearCharacter)
+local R = require(Shared:WaitForChild("Rules"))
+local Sim = require(script.Parent.Simulation)
+local sim = Sim.new(Random.new())
+local event = Instance.new("RemoteEvent")
+event.Name = "Orders"
+local busy, limit = {}, {}
+local function index(a, v)
+    return type(v) == "number" and v % 1 == 0 and v >= 1 and v <= #a
+end
+local function launch(player, o)
+    if not index(R.cultures, o.culture) or type(o.flag) ~= "table" then
+        return "Escolha uma cultura e uma bandeira."
+    end
+    local flag = {}
+    for j, options in { R.colors, R.trims, R.patterns, R.symbols } do
+        if not index(options, o.flag[j]) then
+            return "Bandeira inválida."
+        end
+        flag[j] = o.flag[j]
+    end
+    local name
+    if index(R.starts, o.a) and index(R.endings, o.b) then
+        name = R.name(o.a, o.b)
+    elseif type(o.name) == "string" and #o.name <= 96 then
+        local raw = o.name:match("^%s*(.-)%s*$")
+        local len = utf8.len(raw)
+        if not len or len < 3 or len > 24 or raw:find("%c") then
+            return "Use de 3 a 24 caracteres."
+        end
+        local ok, filtered = pcall(function()
+            return TextService:FilterStringAsync(raw, player.UserId):GetNonChatStringForBroadcastAsync()
+        end)
+        if not ok or not filtered or filtered == "" or filtered:find("#") then
+            return "Nome indisponível. Tente outro ou use Gerar."
+        end
+        name = filtered
+    else
+        return "Use de 3 a 24 caracteres."
+    end
+    if player.Parent ~= Players then
+        return
+    end
+    local _, err = sim:found(player.UserId, player.Name, name, flag, o.culture)
+    return err
+end
+event.OnServerEvent:Connect(function(p, o)
+    if type(o) ~= "table" or busy[p] then
+        return
+    end
+    local n = sim.players[p.UserId]
+    local now = os.clock()
+    if (limit[p] or 0) > now then
+        if not n then
+            event:FireClient(p, "note", "Aguarde um instante e tente novamente.")
+        end
+        return
+    end
+    limit[p] = now + (if not n then 1 elseif o.op == "move" then 0.22 else 0.1)
+    local err
+    if not n and o.op == "found" then
+        busy[p] = true
+        err = launch(p, o)
+        if sim.players[p.UserId] then
+            limit[p] = nil
+        end
+        busy[p] = nil
+    elseif n then
+        err = sim:order(n, o)
+    end
+    if err and p.Parent == Players then
+        event:FireClient(p, "note", err)
+    end
+end)
+Players.PlayerRemoving:Connect(function(p)
+    busy[p], limit[p] = nil, nil
+    sim:remove(p.UserId)
+end)
+local elapsed, frames = 0, 0
+RunService.Heartbeat:Connect(function(dt)
+    elapsed += math.min(dt, 0.35)
+    while elapsed >= 0.1 do
+        elapsed -= 0.1
+        sim:step(0.1)
+        frames += 1
+        if frames % 2 == 0 then
+            for _, p in Players:GetPlayers() do
+                local n = sim.players[p.UserId]
+                if n then
+                    event:FireClient(p, "state", sim:snapshot(n))
+                end
+            end
+        end
+    end
+end)
+event.Parent = Shared

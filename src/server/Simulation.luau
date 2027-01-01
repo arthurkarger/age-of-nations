@@ -1,0 +1,426 @@
+local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../shared/Rules")
+local Atlas = require(if script then script.Parent.Atlas else "./Atlas")
+local Routes = require(if script then script.Parent.Routes else "./Routes")
+local Vision = require(if script then script.Parent.Vision else "./Vision")
+local Sim = {}
+Sim.__index = Sim
+Sim.snapshot = Vision.snapshot
+
+function Sim.new(random)
+    return setmetatable(
+        { map = Atlas.new(), random = random, players = {}, time = 0, serial = 0, revisions = {}, reserved = {} },
+        Sim
+    )
+end
+local function key(sim)
+    sim.serial += 1
+    return sim.serial
+end
+local function unit(sim, n, kind, x, z)
+    local u = { id = key(sim), x = x, z = z, kind = kind, action = "idle", load = 0, yaw = math.pi, clock = 0 }
+    table.insert(n.units, u)
+    return u
+end
+local function structure(sim, n, kind, x, z, rot, progress)
+    local b = { id = key(sim), kind = kind, x = x, z = z, rot = rot, progress = progress }
+    Routes.reserve(sim.map.blocked, b, true)
+    table.insert(n.buildings, b)
+    return b
+end
+function Sim:found(id, leader, name, flag, culture)
+    if self.players[id] then
+        return nil, "Você já tem uma nação."
+    end
+    for _, p in self.players do
+        if p.name:lower() == name:lower() then
+            return nil, "Esse nome já está em uso."
+        end
+    end
+    local available = {}
+    for i = 1, #Atlas.seats do
+        if not self.reserved[i] then
+            table.insert(available, i)
+        end
+    end
+    local index = if self.random and #available > 1 then self.random:NextInteger(1, #available) else 1
+    local seat = available[index]
+    local at = seat and Atlas.seats[seat]
+    if not at then
+        return nil, "Os seis territórios deste servidor estão ocupados."
+    end
+    local x, z = at[1], at[2]
+    self.reserved[seat] = true
+    local n = {
+        id = id,
+        name = name,
+        leader = leader,
+        flag = flag,
+        culture = culture,
+        seat = seat,
+        x = x,
+        z = z,
+        cash = 1000,
+        stock = 500,
+        food = 300,
+        cap = 15,
+        units = {},
+        buildings = {},
+        queue = {},
+        view = {},
+        explored = {},
+        contacts = {},
+        revisions = {},
+        tax = 0,
+    }
+    self.players[id] = n
+    structure(self, n, "hall", x, z, 0, 1)
+    for j = -2, 2 do
+        unit(self, n, "worker", x + j * 8 + 4, z + 20)
+    end
+    unit(self, n, "scout", x + 36, z + 12)
+    return n
+end
+function Sim:remove(id)
+    local p = self.players[id]
+    if not p then
+        return
+    end
+    self.reserved[p.seat] = false
+    for _, b in p.buildings do
+        Routes.reserve(self.map.blocked, b, nil)
+    end
+    self.players[id] = nil
+    self.serial += 1
+    for _, n in self.players do
+        n.contacts[id] = nil
+    end
+end
+
+local function stop(u)
+    u.action, u.clock = "idle", 0
+    u.path, u.goal, u.job, u.target, u.resume = nil, nil, nil, nil, nil
+end
+local function walk(sim, u, job, x, z, target)
+    local path = Routes.find(sim.map.blocked, u, x, z, target)
+    if not path then
+        stop(u)
+        return false
+    end
+    u.path, u.job, u.target, u.goal = path, job, target, { x, z }
+    u.action, u.clock = "walk", 0
+    return true
+end
+local function go(sim, u, job, o)
+    return walk(sim, u, job, o.x, o.z, o)
+end
+local function deliver(sim, n, u)
+    local best, distance = nil, math.huge
+    for _, b in n.buildings do
+        if b.progress == 1 and (b.kind == "hall" or b.kind == "depot") then
+            local d = R.dist(u.x, u.z, b.x, b.z)
+            if d < distance then
+                best, distance = b, d
+            end
+        end
+    end
+    return go(sim, u, "drop", best)
+end
+local function work(sim, n, u, node)
+    if u.load > 0 then
+        u.resume = node
+        return deliver(sim, n, u)
+    end
+    if node.kind == "farm" then
+        return go(sim, u, "farm", node)
+    end
+    if node.left <= 0 then
+        local nextNode, best = nil, 56 ^ 2
+        for t in n.view do
+            for _, other in sim.map.groups[t] do
+                if other.kind == node.kind and other.left > 0 then
+                    local d = R.dist(node.x, node.z, other.x, other.z)
+                    if d < best then
+                        nextNode, best = other, d
+                    end
+                end
+            end
+        end
+        if not nextNode then
+            stop(u)
+            return false
+        end
+        node = nextNode
+    end
+    return go(sim, u, node.kind, node)
+end
+local function number(x)
+    return type(x) == "number" and x == x and math.abs(x) < R.half
+end
+local function building(n, id)
+    for _, b in n.buildings do
+        if b.id == id then
+            return b
+        end
+    end
+    return nil
+end
+local function selected(n, ids, workerOnly)
+    local list, desired = {}, {}
+    if type(ids) == "table" then
+        for j = 1, math.min(#ids, R.maxPopulation) do
+            if type(ids[j]) == "number" and ids[j] > 0 then
+                desired[ids[j]] = true
+            end
+        end
+    end
+    for _, u in n.units do
+        if desired[u.id] and (not workerOnly or u.kind == "worker") then
+            table.insert(list, u)
+        end
+    end
+    return list
+end
+local function validKind(k, types)
+    return type(k) == "string" and types[k]
+end
+local function occupied(sim, x, z, kind, rot)
+    local w, d = R.dimension(kind, rot)
+    for _, p in sim.players do
+        for _, u in p.units do
+            if math.abs(u.x - x) < w / 2 + 1 and math.abs(u.z - z) < d / 2 + 1 then
+                return true
+            end
+        end
+    end
+    return false
+end
+function Sim:order(n, o)
+    local k = o.kind
+    if o.op == "train" then
+        local cost = validKind(k, R.jobs)
+        if not cost then
+            return "Unidade inválida."
+        end
+        if #n.units + #n.queue >= n.cap then
+            return "Sem vagas. Construa uma casa."
+        end
+        if #n.queue >= 5 then
+            return "Fila de recrutamento cheia."
+        end
+        if n.cash < cost.cash or n.food < cost.food then
+            return "Faltam moedas ou alimentos."
+        end
+        n.cash -= cost.cash
+        n.food -= cost.food
+        table.insert(n.queue, { kind = k, time = cost.seconds })
+        return nil
+    end
+    local list = selected(n, o.ids, o.op ~= "move" and o.op ~= "stop")
+    if #list == 0 then
+        return "Selecione uma unidade adequada."
+    end
+    if o.op == "stop" then
+        for _, u in list do
+            stop(u)
+        end
+    elseif o.op == "move" and number(o.x) and number(o.z) then
+        if #list >= 4 then
+            local paths = Routes.group(self.map.blocked, list, o.x, o.z)
+            for _, u in list do
+                stop(u)
+                u.path, u.goal, u.job, u.action = paths[u.id], { o.x, o.z }, "move", "walk"
+            end
+            return nil
+        end
+        -- A square formation fans out at the destination.
+        local columns = math.ceil(math.sqrt(#list))
+        for j, u in list do
+            local x = o.x + ((j - 1) % columns - math.floor(columns / 2)) * 8
+            local z = o.z + (math.floor((j - 1) / columns) - math.floor((columns - 1) / 2)) * 8
+            stop(u)
+            walk(self, u, "move", math.clamp(x, 4 - R.half, R.half - 4), math.clamp(z, 4 - R.half, R.half - 4))
+        end
+    elseif o.op == "gather" and type(o.id) == "number" then
+        local node = self.map.nodes[o.id]
+        if not node or not n.view[R.tile(node.x, node.z)] then
+            return "Recurso fora da visão."
+        end
+        for _, u in list do
+            stop(u)
+            work(self, n, u, node)
+        end
+    elseif o.op == "assist" then
+        local b = building(n, o.id)
+        if not b then
+            return "Escolha uma construção sua."
+        end
+        for _, u in list do
+            if b.progress < 1 then
+                stop(u)
+                go(self, u, "build", b)
+            elseif b.kind == "farm" then
+                stop(u)
+                work(self, n, u, b)
+            elseif u.load > 0 then
+                stop(u)
+                go(self, u, "drop", b.kind == "depot" and b or n.buildings[1])
+            end
+        end
+    elseif o.op == "build" and validKind(k, R.houses) and k ~= "hall" then
+        if
+            not number(o.x)
+            or not number(o.z)
+            or not number(o.rot)
+            or o.rot % 1 ~= 0
+            or o.rot < 0
+            or o.rot > 3
+        then
+            return "Posição inválida."
+        end
+        local x, z = R.snap(o.x), R.snap(o.z)
+        local err = R.fit(n, k, x, z, o.rot, n.buildings, self.map.nodes)
+        if err then
+            return err
+        end
+        if occupied(self, x, z, k, o.rot) then
+            return "Afaste as unidades da obra."
+        end
+        local cost = R.houses[k]
+        if n.cash < cost.cash or n.stock < cost.stock then
+            return "Faltam moedas ou recursos."
+        end
+        local b = structure(self, n, k, x, z, o.rot, 0)
+        local assigned = false
+        for _, u in list do
+            stop(u)
+            if go(self, u, "build", b) then
+                assigned = true
+            end
+        end
+        if not assigned then
+            Routes.reserve(self.map.blocked, b, nil)
+            table.remove(n.buildings)
+            return "Não há acesso a essa obra."
+        end
+        n.cash -= cost.cash
+        n.stock -= cost.stock
+    else
+        return "Ordem inválida."
+    end
+    return nil
+end
+local function recruit(sim, n)
+    local used = {}
+    for _, u in n.units do
+        used[R.cell(u.x, u.z)] = true
+    end
+    for ring = 2, 12 do
+        for col = -ring, ring do
+            local x, z = n.x + col * 8 + 4, n.z + ring * 8 + 4
+            local i = R.cell(x, z)
+            if not sim.map.blocked[i] and not used[i] then
+                unit(sim, n, table.remove(n.queue, 1).kind, x, z)
+                return
+            end
+        end
+    end
+end
+local function advance(sim, u, dt)
+    local travel = R.jobs[u.kind].speed * dt
+    while #u.path > 0 do
+        local i = u.path[#u.path]
+        if sim.map.blocked[i] then
+            walk(sim, u, u.job, u.goal[1], u.goal[2], u.target)
+            return
+        end
+        local x, z = R.coords(i)
+        local dx, dz = x - u.x, z - u.z
+        local d = math.sqrt(dx * dx + dz * dz)
+        u.yaw = math.atan2(-dx, -dz)
+        if d > travel then
+            u.x += travel * dx / d
+            u.z += travel * dz / d
+            return
+        end
+        u.x, u.z = x, z
+        travel -= d
+        table.remove(u.path)
+    end
+    u.path = nil
+    if u.job == "move" then
+        stop(u)
+        return
+    end
+    u.action = u.job
+    u.yaw = math.atan2(u.x - u.target.x, u.z - u.target.z)
+end
+local function update(sim, n, u, dt)
+    if u.path then
+        advance(sim, u, dt)
+        return
+    end
+    if not u.job then
+        return
+    end
+    local t = u.target
+    u.clock += dt
+    if u.job == "build" then
+        if t.progress < 1 then
+            t.progress = math.min(1, t.progress + dt / R.houses[t.kind].seconds)
+            if t.progress == 1 and t.kind == "home" then
+                n.cap = math.min(n.cap + 5, R.maxPopulation)
+            end
+        end
+        if t.progress >= 1 then
+            stop(u)
+            if t.kind == "farm" then
+                work(sim, n, u, t)
+            end
+        end
+    elseif u.job == "drop" then
+        n[u.cargo] += u.load
+        u.load = 0
+        local resume = u.resume
+        stop(u)
+        if resume then
+            work(sim, n, u, resume)
+        end
+    elseif u.clock >= 2.6 then
+        local farming = u.job == "farm"
+        u.load = if farming then 16 else math.min(20, t.left)
+        u.cargo = if farming then "food" else "stock"
+        if not farming then
+            t.left -= u.load
+            if t.left == 0 then
+                sim.map.nodes[t.id], sim.map.blocked[t.id] = nil, nil
+                local tile = R.tile(t.x, t.z)
+                sim.revisions[tile] = (sim.revisions[tile] or 0) + 1
+            end
+        end
+        work(sim, n, u, t)
+    end
+end
+function Sim:step(dt)
+    if not next(self.players) then
+        return
+    end
+    self.time += dt
+    for _, n in self.players do
+        n.tax += dt
+        if n.tax >= 10 then
+            n.tax -= 10
+            n.cash += 20
+        end
+        local q = n.queue[1]
+        if q then
+            q.time -= dt
+            if q.time <= 0 then
+                recruit(self, n)
+            end
+        end
+        for _, u in n.units do
+            update(self, n, u, dt)
+        end
+    end
+end
+return Sim

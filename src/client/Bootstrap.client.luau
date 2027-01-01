@@ -35,6 +35,18 @@ local function clampTarget(position: Vector3): Vector3
         math.clamp(position.Z, -limit, limit))
 end
 
+-- Requests stay client-side. Also honor a request made before this script ran.
+local function recenter()
+    local point = player:GetAttribute("AONFocus")
+    if typeof(point) == "Vector3" then
+        target = clampTarget(point)
+        focus = target
+    end
+end
+player:GetAttributeChangedSignal("AONFocus"):Connect(recenter)
+player:GetAttributeChangedSignal("AONFocusRevision"):Connect(recenter)
+recenter()
+
 local function zoom(factor: number)
     targetHeight = math.clamp(targetHeight * factor, config.MinCameraHeight, config.MaxCameraHeight)
 end
@@ -77,10 +89,17 @@ UserInputService.InputChanged:Connect(function(input, processed)
 end)
 
 UserInputService.TouchStarted:Connect(function(input, processed)
-    -- The default mobile controller can mark world touches as processed. We
-    -- have no game UI; only ignore processed touches near Roblox's top bar.
+    -- Do not pan while operating the HUD or dragging the minimap.
     if touchPositions[input] ~= nil then return end
-    if processed and input.Position.Y < 100 then return end
+    if processed then
+        if input.Position.Y < 100 then return end
+        local gui = player:FindFirstChildOfClass("PlayerGui")
+        if gui then
+            for _, item in gui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y) do
+                if item.Active then return end
+            end
+        end
+    end
     touchPositions[input] = touchPoint(input)
     table.insert(touchOrder, input)
 end)
