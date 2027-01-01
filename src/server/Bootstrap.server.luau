@@ -155,3 +155,39 @@ RunService.Heartbeat:Connect(function(dt)
     end
 end)
 event.Parent = Shared
+
+-- Load the approved Blender model once on the server, then replicate only mesh templates.
+task.spawn(function()
+    local storage = game:GetService("ReplicatedStorage")
+    local ok, asset = pcall(function()
+        return game:GetService("InsertService"):LoadAsset(74285490277206)
+    end)
+    local folder = Instance.new("Folder")
+    folder.Name = "NatureMeshes"
+    if ok and asset then
+        local names = {oak=true, poplar=true, cedar=true, granite=true, reeds=true, heather=true, fern=true}
+        for _, item in asset:GetDescendants() do
+            if item:IsA("MeshPart") then
+                local key = string.lower(item.Name):match("^([a-z]+)")
+                if key and names[key] and not folder:FindFirstChild(key) then
+                    local mesh = item:Clone()
+                    for _, child in mesh:GetChildren() do
+                        if not child:IsA("SurfaceAppearance") and not child:IsA("Decal") and not child:IsA("Texture") then
+                            child:Destroy()
+                        end
+                    end
+                    mesh.Name = key
+                    mesh.Anchored = true
+                    mesh.CanCollide = false
+                    mesh.CanTouch = false
+                    mesh.CanQuery = false
+                    mesh.Parent = folder
+                end
+            end
+        end
+        asset:Destroy()
+    else
+        warn("AON nature asset could not load; using fallback vegetation")
+    end
+    folder.Parent = storage
+end)
