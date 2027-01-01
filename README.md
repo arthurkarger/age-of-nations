@@ -1,6 +1,11 @@
-# Age of Nations
+# Age of Nations — 0.0.1
 
-Projeto RTS medieval para Roblox. Repositório separado de STANDS e DON'T SINK!.
+Protótipo exclusivo da câmera estratégica RTS. Place limpa com uma baseplate; não há personagem, NPC, combate, economia ou HUD customizado.
+
+## Controles
+- PC: WASD/setas para mover; arraste usando botão direito ou do meio; roda do mouse para zoom.
+- Celular: deslize um dedo para mover; faça pinça com dois dedos para aproximar ou afastar.
+- Câmera elevada com inclinação fixa, suavização e limites de mapa.
 
 ## Roblox
 - UniverseId: 3974205397
@@ -8,11 +13,6 @@ Projeto RTS medieval para Roblox. Repositório separado de STANDS e DON'T SINK!.
 - [Creator Hub](https://create.roblox.com/dashboard/creations/experiences/3974205397/places/11105591399/configure)
 
 ## Desenvolvimento
-Instale Rojo 7.6.1. Use `rojo serve default.project.json` para desenvolvimento local ou `rojo build default.project.json -o AgeOfNations.rbxlx` para gerar o place.
+Rojo 7.6.1: `rojo serve default.project.json` ou `rojo build default.project.json -o AgeOfNations.rbxlx`.
 
-A estrutura inicial possui Shared, Server e Client. O protótipo 0.1.0 ainda será implementado.
-
-## Publicação
-GitHub Actions compila e valida a Place em cada alteração da main. O segredo de repositório `ROBLOX_API_KEY` deve ter acesso somente a este universo, com permissão de escrita em Places.
-
-A publicação está desativada em `release.json` até o primeiro protótipo jogável. Após validação, altere `publishEnabled` para true para publicar automaticamente. O workflow verifica o universo e a Place antes de enviar a versão.
+GitHub Actions compila, valida e publica exclusivamente esta Place na main. O segredo `ROBLOX_API_KEY` está configurado. Nunca inserir credenciais no código.
