@@ -33,7 +33,7 @@ def permits(scopes, field, creator):
         targets = set(map(str, item.get(field + 's', [])))
         if item.get('name') in ('asset', 'assets') and targets & {'*', creator}:
             operations.update(item.get('operations', []))
-    return operations >= {'read', 'write'}
+    return 'write' in operations
 
 
 def main():
@@ -56,7 +56,7 @@ def main():
     field = {'User': 'userId', 'Group': 'groupId'}[owner['type']]
     creator = str(int(owner['id']))
     if not permits(scopes, field, creator):
-        raise SystemExit('Missing asset:read or asset:write for the experience owner')
+        raise SystemExit('Missing asset:write for the experience owner')
     print('Model permissions confirmed for the owner of Age of Nations.')
     if not MODEL.exists():
         print('Preflight only. No model in this revision.')
