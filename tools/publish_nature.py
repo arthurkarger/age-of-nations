@@ -31,7 +31,7 @@ def permits(scopes, field, creator):
     operations = set()
     for item in scopes:
         targets = set(map(str, item.get(field + 's', [])))
-        if item.get('name') == 'asset' and targets & {'*', creator}:
+        if item.get('name') in ('asset', 'assets') and targets & {'*', creator}:
             operations.update(item.get('operations', []))
     return operations >= {'read', 'write'}
 
@@ -43,7 +43,11 @@ def main():
     if not info.get('enabled') or info.get('expired'):
         raise SystemExit('Inactive Roblox credential')
     scopes = info['scopes']
-    if not any(s.get('name') == 'asset' and 'write' in s.get('operations', []) for s in scopes):
+    for scope in scopes:
+        name = scope.get('name', '')
+        if 'asset' in name.lower() or name == 'universe-places':
+            print('Roblox scope:', name, 'operations:', ','.join(scope.get('operations', [])))
+    if not any(s.get('name') in ('asset', 'assets') and 'write' in s.get('operations', []) for s in scopes):
         raise SystemExit('Missing asset:write. No model uploaded.')
     games = request(f'https://games.roblox.com/v1/games?universeIds={UNIVERSE}')['data']
     if len(games) != 1 or games[0]['id'] != UNIVERSE or games[0]['rootPlaceId'] != 11105591399:

@@ -5,6 +5,7 @@ on:
     paths:
       - 'assets/AON_Nature.glb'
       - '.github/workflows/nature.yml'
+      - 'tools/publish_nature.py'
   workflow_dispatch:
 permissions:
   contents: read
