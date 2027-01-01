@@ -63,16 +63,31 @@ event.OnServerEvent:Connect(function(p, o)
     end
     local n = sim.players[p.UserId]
     local now = os.clock()
-    if (limit[p] or 0) > now then
-        if n and (o.op == "move" or o.op == "stop") then
-            -- Keep the most recent correction instead of ignoring a quick second tap.
-            pending[p] = o
-        elseif not n then
+    if pending[p] or (limit[p] or 0) > now then
+        if not n then
             event:FireClient(p, "note", "Aguarde um instante e tente novamente.")
+            return
         end
+        local queue = pending[p] or {}
+        local last = queue[#queue]
+        if
+            last
+            and not last.append
+            and last.op == "move"
+            and not o.append
+            and (o.op == "move" or o.op == "stop")
+        then
+            queue[#queue] = o
+        elseif #queue < R.orderLimit then
+            table.insert(queue, o)
+        elseif o.op == "stop" then
+            queue = { o }
+        else
+            event:FireClient(p, "note", "Aguarde o envio das ordens.")
+        end
+        pending[p] = queue
         return
     end
-    pending[p] = nil
     limit[p] = now + (if not n then 1 else 0.095)
     local err
     if not n and o.op == "found" then
@@ -99,9 +114,12 @@ RunService.Heartbeat:Connect(function(dt)
     while elapsed >= 0.1 do
         elapsed -= 0.1
         local now = os.clock()
-        for player, order in pending do
+        for player, queue in pending do
             if now >= (limit[player] or 0) then
-                pending[player] = nil
+                local order = table.remove(queue, 1)
+                if #queue == 0 then
+                    pending[player] = nil
+                end
                 local n = sim.players[player.UserId]
                 if n then
                     limit[player] = now + 0.095

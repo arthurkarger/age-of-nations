@@ -4,6 +4,9 @@ local N = R.side
 local Routes = {}
 local offsets = { 1, -1, N, -N, N + 1, -N + 1, N - 1, -N - 1 }
 function Routes.reserve(blocked, b, value)
+    if b.kind == "road" then
+        return
+    end
     local w, d = R.dimension(b.kind, b.rot)
     for x = b.x - w / 2 + 4, b.x + w / 2 - 4, 8 do
         for z = b.z - d / 2 + 4, b.z + d / 2 - 4, 8 do

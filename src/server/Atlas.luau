@@ -26,8 +26,6 @@ local function ground(x, z)
     local k = math.clamp((math.sqrt(nearest) - 134) / 57, 0, 1)
     local noise = math.noise(x / 80, z / 80, 0.31)
     local bank = math.abs(x - 96 * math.sin(z / 202) - 46 * math.sin(z / 94)) - 34 + noise * 13
-    local ford = math.min(math.abs(z + 536), math.abs(z - 8), math.abs(z - 542))
-    bank = math.max(bank, 38 - ford)
     bank = math.min(
         bank,
         math.sqrt(R.dist(x, z, -693, 307)) - 102 + noise * 18,
@@ -42,6 +40,13 @@ local function ground(x, z)
         end
         y = (rise * (1 + noise * 0.44) + math.noise(x / 117, z / 117, 1.7) * 7 + math.abs(noise) * 5)
             * math.min(1, (bank - 19) / 28)
+    end
+    for _, b in R.bridges do
+        local edge = math.max(math.abs(z - b.z) - 8, math.abs(x - b.x) - 64, 0)
+        if edge < 20 then
+            local deck = math.clamp((math.abs(x - b.x) - 38) / 18, 0, 1)
+            y = y * (edge / 20) + (1 - edge / 20) * math.min(0, y) * (1 - deck)
+        end
     end
     return math.clamp(math.round(y * k), -13, 46)
 end
@@ -82,7 +87,7 @@ function A.new()
             local h = data:byte(v) - 64
             low, high = math.min(low, h), math.max(high, h)
         end
-        if low <= -4 or high > 12 then
+        if (low <= -4 or high > 12) and not R.onBridge(x, z) then
             map.blocked[i] = true
         end
     end
@@ -159,7 +164,7 @@ function A.new()
         local chance = seed / 2147483647
         if not near and not map.blocked[i] and math.abs(z) > 25 and math.abs(math.abs(z) - 540) > 19 then
             local forest = math.noise(x / 116, z / 116, 0.67) + math.noise(x / 55, z / 55, 3) * 0.24
-            if (forest > 0.16 and chance < 0.41) or chance < 0.013 then
+            if (forest > 0.16 and chance < 0.48) or chance < 0.013 then
                 resource(i, "tree")
             elseif chance > 0.987 then
                 resource(i, "rock")

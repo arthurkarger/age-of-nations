@@ -54,6 +54,43 @@ function S.motion(packet)
         end
     end
 end
+-- Compute only local pairs once per snapshot. Movement paths and exact clicks
+-- stay authoritative. Ease a small visual gap in as two units cross.
+local function spacing(units)
+    local grid = {}
+    for _, u in units do
+        local obj = S.units[u.id]
+        local index = R.cell(u.x, u.z)
+        local gx = 0
+        local gz = 0
+        for _, delta in { -R.side - 1, -R.side, -R.side + 1, -1, 0, 1, R.side - 1, R.side, R.side + 1 } do
+            local cell = grid[index + delta]
+            if not cell then
+                continue
+            end
+            for _, v in cell do
+                local dx, dz = u.x - v.x, u.z - v.z
+                local dist = math.sqrt(dx * dx + dz * dz)
+                if dist >= 5.6 then
+                    continue
+                end
+                if dist < 0.01 then
+                    local a = (v.id + u.id) * 2.4
+                    dx, dz, dist = math.cos(a), math.sin(a), 1
+                end
+                local q = (5.6 - dist) * 0.5 / dist
+                gx += q * dx
+                gz += q * dz
+                local other = S.units[v.id]
+                other.ax -= q * dx
+                other.az -= q * dz
+            end
+        end
+        obj.ax, obj.az = gx, gz
+        grid[index] = grid[index] or {}
+        table.insert(grid[index], u)
+    end
+end
 function S.update(packet)
     local live = {}
     for _, u in packet.units do
@@ -71,7 +108,9 @@ function S.update(packet)
         end
         Motion.push(obj.track, packet.time, u.x, y, u.z, u.yaw, u.action)
         obj.elevation, obj.u = y, u
+        obj.own = u.owner == packet.nation.id
     end
+    spacing(packet.units)
     for _, b in packet.buildings do
         live[b.id] = true
         local stage = math.floor(b.progress / 20)
@@ -81,16 +120,29 @@ function S.update(packet)
                 old.model:Destroy()
             end
             local m = if b.progress == 100 then Architecture.make(b) else Architecture.stage(b, b.progress)
-            m:PivotTo(F(b.x, 0, b.z) * T(0, b.rot * math.pi / 2, 0))
+            local frame = F(b.x, b.y or 0, b.z) * T(0, b.rot * math.pi / 2, 0)
+            m:PivotTo(frame)
+            local pivot = if b.kind == "mill" then frame * F(0, 11.5, 6.72) else frame * F(0, 3.51, 4.12)
+            local rotors = {}
             m:SetAttribute("Building", b.id)
             for _, part in m:GetChildren() do
                 if part:IsA("BasePart") then
-                    part.CanQuery = true
+                    part.CanQuery = b.kind ~= "road" or b.progress < 100
+                    if part.Name == "Vela" or part.Name == "Dente" then
+                        rotors[part] = pivot:ToObjectSpace(part.CFrame)
+                    end
                 end
             end
             m.Parent = folder
             local cloth = m:FindFirstChild("Standard")
-            S.buildings[b.id] = { model = m, stage = stage, cloth = cloth, base = cloth and cloth.CFrame }
+            S.buildings[b.id] = {
+                model = m,
+                stage = stage,
+                pivot = pivot,
+                rotors = rotors,
+                cloth = cloth,
+                base = cloth and cloth.CFrame,
+            }
             if old then
                 local dust = Art.puff(m:FindFirstChildWhichIsA("BasePart"), "DEB684", 0)
                 dust:Emit(11)
@@ -122,6 +174,18 @@ function S.draw(dt, ids, selected)
     for id, obj in S.units do
         local u = obj.u
         local x, y, z, yaw, action = Motion.step(obj.track, dt)
+        local weight = 1 - math.exp(-13 * dt)
+        local clamp = math.max(1, math.sqrt(obj.ax ^ 2 + obj.az ^ 2) / 2.34)
+        obj.dx = (obj.dx or 0) * (1 - weight) + obj.ax * weight / clamp
+        obj.dz = (obj.dz or 0) * (1 - weight) + obj.az * weight / clamp
+        if math.abs(obj.dx) < 0.005 then
+            obj.dx = 0
+        end
+        if math.abs(obj.dz) < 0.005 then
+            obj.dz = 0
+        end
+        x += obj.dx
+        z += obj.dz
         local last = obj.point
         obj.point = V(x, y, z)
         local near = (total - obj.point).Magnitude < 530
@@ -138,6 +202,9 @@ function S.draw(dt, ids, selected)
                 obj.beacon.Enabled = false
             end
             continue
+        end
+        if obj.idle then
+            obj.idle.Enabled = obj.own and not ids[id] and action == "idle" and u.action == "idle"
         end
         if tickIdle or action ~= "idle" or obj.last ~= action or obj.blend > 0.01 then
             local distance = math.sqrt((last.X - x) ^ 2 + (last.Z - z) ^ 2)
@@ -176,8 +243,16 @@ function S.draw(dt, ids, selected)
             obj.beacon = nil
         end
     end
-    if tickIdle then
-        for _, entry in S.buildings do
+    for _, entry in S.buildings do
+        local b = entry.b
+        if next(entry.rotors) and R.dist(b.x, b.z, total.X, total.Z) < 370 ^ 2 then
+            local basis = entry.pivot
+                * (if b.kind == "mill" then T(0, 0, os.clock() * 0.66) else T(os.clock() * 3.3, 0, 0))
+            for part, offset in entry.rotors do
+                part.CFrame = basis * offset
+            end
+        end
+        if tickIdle then
             local cloth = entry.cloth
             if cloth then
                 local wave = math.sin(os.clock() * 3.5 + entry.b.id)
@@ -217,8 +292,12 @@ function S.preview(s, b)
     end
     local err = R.fit(s, b.kind, b.x, b.z, b.rot, s.buildings, Land.nodes)
     local w, d = R.dimension(b.kind, b.rot)
+    local level = R.foundation(Land.data, b.x, b.z, w, d)
+    if not err and not level then
+        err = "Escolha um terreno seco e plano."
+    end
     for _, u in s.units do
-        if math.abs(u.x - b.x) < w / 2 + 1 and math.abs(u.z - b.z) < d / 2 + 1 then
+        if b.kind ~= "road" and math.abs(u.x - b.x) < w / 2 + 1 and math.abs(u.z - b.z) < d / 2 + 1 then
             err = "Afaste as unidades da obra."
         end
     end
@@ -229,7 +308,7 @@ function S.preview(s, b)
     b.error = err
     outline.FillColor = Art.C(if err then "FC715E" else "88EBAB")
     outline.OutlineColor = outline.FillColor
-    ghost:PivotTo(F(b.x, 0, b.z) * T(0, b.rot * math.pi / 2, 0))
+    ghost:PivotTo(F(b.x, level or Land.height(b.x, b.z), b.z) * T(0, b.rot * math.pi / 2, 0))
 end
 local sound = Instance.new("Sound")
 sound.SoundId = "rbxasset://sounds/electronicpingshort.wav"

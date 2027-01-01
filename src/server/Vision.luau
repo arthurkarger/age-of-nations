@@ -1,4 +1,5 @@
 local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../shared/Rules")
+local D = require(if script then script.Parent.Development else "./Development")
 local V = {}
 local function reveal(view, x, z, r)
     for b = math.max(0, math.floor((z - r + R.half) / 32)), math.min(R.tiles - 1, math.floor((z + r + R.half) / 32)) do
@@ -11,7 +12,7 @@ local function reveal(view, x, z, r)
 end
 local function near(n, p)
     for _, u in n.units do
-        if R.dist(u.x, u.z, p.x, p.z) <= R.radius ^ 2 then
+        if R.contains(p, u.x, u.z) then
             return true
         end
     end
@@ -25,6 +26,9 @@ end
 function V.snapshot(sim, n)
     local seen, terrain, lit, dim = {}, {}, {}, {}
     reveal(seen, n.x, n.z, R.radius + 27)
+    for _, p in n.posts do
+        reveal(seen, p.x, p.z, R.outpostRadius + 27)
+    end
     for _, u in n.units do
         reveal(seen, u.x, u.z, R.jobs[u.kind].sight)
     end
@@ -65,6 +69,8 @@ function V.snapshot(sim, n)
         z = n.z,
         year = R.year + math.floor(sim.time / R.yearSeconds),
         cash = n.cash,
+        posts = n.posts,
+        budget = D.budget(n),
         stock = n.stock,
         food = n.food,
         cap = n.cap,
@@ -76,9 +82,9 @@ function V.snapshot(sim, n)
         queue = #n.queue,
         training = n.queue[1] and math.ceil(n.queue[1].time) or 0,
     }
-    local borderChanged = not n.bordersReady or #lit > 0 or #dim > 0 or n.members ~= sim.serial
+    local borderChanged = not n.bordersReady or #lit > 0 or #dim > 0 or n.members ~= sim.boundaries
     n.bordersReady = true
-    n.members = sim.serial
+    n.members = sim.boundaries
     if not borderChanged then
         packet.borders = nil
     end
@@ -100,6 +106,8 @@ function V.snapshot(sim, n)
                     culture = p.culture,
                     action = u.action,
                     yaw = u.yaw,
+                    queued = if own then #u.orders else nil,
+                    carry = u.carry,
                     load = if own then u.load else nil,
                 })
             end
@@ -113,6 +121,7 @@ function V.snapshot(sim, n)
                     x = b.x,
                     z = b.z,
                     rot = b.rot,
+                    y = b.y,
                     progress = math.floor(100 * b.progress),
                     flag = p.flag,
                     culture = p.culture,
@@ -122,12 +131,23 @@ function V.snapshot(sim, n)
         if not borderChanged then
             continue
         end
-        for i = 1, 64 do
-            local angle = i * math.pi / 32
-            local x, z = p.x + R.radius * math.cos(angle), p.z + R.radius * math.sin(angle)
-            if own or seen[R.tile(x, z)] then
-                table.insert(packet.borders, { x, z, angle, p.flag[1] })
+        local function outline(center, radius, steps)
+            for i = 1, steps do
+                local angle = i * math.pi * 2 / steps
+                local x, z = center.x + radius * math.cos(angle), center.z + radius * math.sin(angle)
+                if
+                    math.abs(x) < R.half
+                    and math.abs(z) < R.half
+                    and (own or seen[R.tile(x, z)])
+                    and R.depth(p, x, z) < 0.01
+                then
+                    table.insert(packet.borders, { x, z, angle, p.flag[1] })
+                end
             end
+        end
+        outline(p, R.radius, 80)
+        for _, post in p.posts do
+            outline(post, R.outpostRadius, 60)
         end
     end
     for _, contact in n.contacts do

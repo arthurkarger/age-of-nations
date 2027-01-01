@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local R = require(game.ReplicatedStorage.Shared.Rules)
+local fit = require(game.ReplicatedStorage.Shared:WaitForChild("Insets"))
 local W = require(script.Parent.Widgets)
 local B = require(script.Parent.Banner)
 local Art = require(script.Parent.Architecture)
@@ -10,6 +11,13 @@ gui.Name = "AgeOfNations"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+local top = Instance.new("ScreenGui")
+top.Name = "AONTop"
+top.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
+top.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+top.ResetOnSpawn = false
+top.Enabled = false
+top.Parent = gui.Parent
 local root = W.frame(gui, 0, 0, 0, 0)
 local scale = Instance.new("UIScale", root)
 local gameUI = W.frame(root, 0, 0, 0, 0)
@@ -38,6 +46,10 @@ for i, key in { "cash", "stock", "food", "population" } do
 end
 W.frame(bar, 312, 7, 1, 22, "90764F")
 local year = W.label(bar, 313, 1, 62, 34, "1800", 22, "ECCA87", "title")
+local toggleBudget = W.button(bar, 0, 0, 376, 36, "", command("economy"))
+toggleBudget.Name = "Orçamento"
+toggleBudget.BackgroundTransparency = 1
+toggleBudget.ZIndex = 3
 local rail = W.panel(gameUI, 0, 0, 212, 40)
 local nation = W.button(rail, 0, 0, 123, 40, "", command("capital"))
 local flagHolder = W.frame(nation, 8, 10, 32, 20)
@@ -89,21 +101,72 @@ local clear = W.button(tray, 355, 10, 34, 42, "×", command("clear"))
 clear.TextSize = 21
 local picker = W.panel(gameUI, 0, 0, 396, 150)
 picker.Visible = false
-W.label(picker, 10, 1, 225, 31, "Construir", 21, "E7C27E", "title", true)
-W.button(picker, 307, 4, 82, 31, "Voltar", command("clear"))
-local entries = {}
-for j, kind in { "home", "farm", "depot" } do
-    local name = R.houses[kind]
-    local btn = W.button(picker, 8 + (j - 1) * 129, 40, 122, 102, "", command("place", kind))
-    W.label(btn, 2, 1, 118, 20, name.label, 12, "EBD5A9", true)
-    for k, key in { "cash", "stock" } do
-        local x = 8 + (k - 1) * 55
-        local coin = W.frame(btn, x, 82, 22, 22)
-        Instance.new("UIScale", coin).Scale = 0.72
-        W.icon(coin, 0, 0, key)
-        W.label(btn, x + 17, 78, 35, 22, tostring(name[key]), 13, "EFE1BB", true)
+local entries, tabs = {}, {}
+local function category(page)
+    for i, kinds in R.catalog do
+        tabs[i].BackgroundColor3 = Color3.fromHex(if i == page then "906739" else "243D4F")
+        for _, kind in kinds do
+            entries[kind].Visible = i == page
+        end
     end
-    entries[kind] = btn
+end
+W.button(picker, 307, 4, 82, 31, "Voltar", command("clear"))
+for i, label in { "Vila", "Produção", "Expansão" } do
+    tabs[i] = W.button(picker, 8 + (i - 1) * 99, 4, 94, 31, label, function()
+        category(i)
+    end)
+    for j, kind in R.catalog[i] do
+        local name = R.houses[kind]
+        local btn = W.button(picker, 8 + (j - 1) * 129, 40, 122, 102, "", command("place", kind))
+        W.label(btn, 2, 1, 118, 20, name.label, 12, "EBD5A9", true)
+        for k, key in { "cash", "stock" } do
+            local x = 8 + (k - 1) * 55
+            local coin = W.frame(btn, x, 82, 22, 22)
+            Instance.new("UIScale", coin).Scale = 0.72
+            W.icon(coin, 0, 0, key)
+            W.label(btn, x + 17, 78, 35, 22, tostring(name[key]), 13, "EFE1BB", true)
+        end
+        entries[kind] = btn
+    end
+end
+category(1)
+local budget = W.panel(gameUI, 0, 0, 376, 236)
+budget.Visible = false
+budget.ZIndex = 7
+W.label(budget, 14, 6, 255, 34, "Orçamento da nação", 23, "EDCD8F", "title", true)
+W.button(budget, 282, 7, 84, 32, "Fechar", command("economy"))
+local balance = W.label(budget, 14, 44, 348, 27, "", 15, "EFD299", true, true)
+local flows = W.label(budget, 14, 72, 348, 24, "", 13, "F3E9D1", false, true)
+local supplies = W.label(budget, 14, 96, 348, 24, "", 13, "F3E9D1", false, true)
+W.frame(budget, 14, 126, 348, 1, "766646")
+W.label(budget, 14, 131, 348, 23, "Impostos por habitante", 14, "D1DFDF", true, true)
+local rates = {}
+for i, rate in R.taxRates do
+    rates[i] = W.button(budget, 14 + (i - 1) * 118, 158, 111, 39, rate.name, command("tax", i))
+end
+local effect = W.label(budget, 12, 200, 352, 30, "", 13, "F2DAA8", false, true)
+local function economy(s)
+    local b = s.budget
+    local rate = R.taxRates[b.rate]
+    balance.Text = string.format("Saldo   %+d moedas/min", b.net)
+    flows.Text = string.format("Impostos  +%d/min      Manutenção  −%d/min", b.income, b.expense)
+    local idle = 0
+    for _, unit in s.units do
+        if unit.owner == s.nation.id and unit.kind == "worker" and unit.action == "idle" then
+            idle += 1
+        end
+    end
+    supplies.Text = string.format("Consumo  %d alimentos/min    •    Ociosos  %d", b.food, idle)
+    for i, btn in rates do
+        btn.BackgroundColor3 = Color3.fromHex(if i == b.rate then "906739" else "243D4F")
+    end
+    effect.Text = if s.food == 0
+        then "Sem alimentos. Coleta reduzida em 35%."
+        else string.format(
+            "%d moedas por pessoa/min    •    Coleta %d%%",
+            rate.coins * 6,
+            math.round(rate.yield * 100)
+        )
 end
 local contacts = W.panel(gameUI, 0, 0, 496, 420)
 contacts.Visible = false
@@ -172,34 +235,47 @@ local function layout()
         return
     end
     portrait = s.Y > s.X
-    local factor = if portrait
-        then math.min(s.X / 430, s.Y / 650, 1.2)
-        else math.min(s.X / 650, s.Y / 322, 1.12)
+    local space = top.AbsoluteSize
+    local factor, barFit, railFit = fit(s.X, s.Y, space.X, space.Y)
     local w, h = s.X / factor, s.Y / factor
     scale.Scale = factor
     root.Size = UDim2.fromOffset(w, h)
     if founder then
         founder.layout(w, h)
     end
-    local barScale = bar:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", bar)
+    local bottom = 0
+    local function dock(panel, box, height)
+        local target = if box.top then top else gameUI
+        if panel.Parent ~= target then
+            panel.Parent = target
+        end
+        local k = if box.top then 1 else factor
+        local scaler = panel:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", panel)
+        scaler.Scale = box.k / k
+        position(panel, box.x / k, box.y / k)
+        if not box.top then
+            bottom = math.max(bottom, (box.y + height * box.k) / factor)
+        end
+    end
+    dock(bar, barFit, 36)
+    dock(rail, railFit, 40)
     local trayScale = tray:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", tray)
     local pickerScale = picker:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", picker)
     local listScale = contacts:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", contacts)
-    barScale.Scale = math.min(1, (w - 16) / 376)
     trayScale.Scale = math.min(1, (w - 16) / 396)
     pickerScale.Scale = math.min(1, (w - 16) / 396)
     listScale.Scale = math.min(1, (w - 24) / 496, (h - 30) / 420)
-    position(bar, 9, 8)
-    position(rail, w - 221, if portrait then 51 else 8)
+    position(budget, (w - 376) / 2, (h - 236) / 2)
     position(tray, 9, h - 62 * trayScale.Scale - 9)
     position(picker, 9, h - 150 * pickerScale.Scale - 9)
     position(mapPanel, w - 125, if portrait then h - 284 else h - 125)
     position(contacts, (w - 496 * listScale.Scale) / 2, (h - 420 * listScale.Scale) / 2)
-    position(toast, (w - 370) / 2, if portrait then 102 else 54)
+    position(toast, (w - 370) / 2, bottom + 7)
 end
 function H.init(handler, send)
     call = handler
     founder = Founding(root, send)
+    top:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
     gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
     layout()
 end
@@ -208,11 +284,18 @@ function H.retry()
         founder.retry()
     end
 end
+function H.budget()
+    contacts.Visible = false
+    budget.Visible = not budget.Visible
+    toast.Visible = false
+end
 function H.toggle()
+    budget.Visible = false
     contacts.Visible = not contacts.Visible
+    toast.Visible = false
 end
 function H.modal()
-    return founder ~= nil or contacts.Visible
+    return founder ~= nil or contacts.Visible or budget.Visible
 end
 local lastContacts = ""
 function H.state(s, land)
@@ -220,14 +303,29 @@ function H.state(s, land)
         founder.page:Destroy()
         founder = nil
         gameUI.Visible = true
+        top.Enabled = true
+        layout()
         B.draw(flagHolder, s.nation.flag)
         nationName.Text = s.nation.name
         for kind, btn in entries do
             local m = Art.make({ kind = kind, flag = s.nation.flag, culture = s.nation.culture })
-            W.view(btn, 0, 18, 122, 62, m, if kind == "farm" then 37 else 29, if kind == "farm" then 2 else 5)
+            W.view(
+                btn,
+                0,
+                18,
+                122,
+                62,
+                m,
+                if kind == "mill" or kind == "post"
+                    then 45
+                    elseif kind == "farm" or kind == "road" then 37
+                    else 31,
+                if kind == "farm" or kind == "road" then 2 elseif kind == "mill" or kind == "post" then 10 else 5
+            )
         end
-        H.note("Toque em uma unidade. Dois toques selecionam todas do mesmo tipo.")
+        H.note("Dois toques selecionam unidades iguais. Toque nos recursos do topo para ver os impostos.")
     end
+    economy(s)
     for key, label in stats do
         label.Text = tostring(s[key])
     end
@@ -281,21 +379,22 @@ function H.commands(caption, info, buttons, mode)
     end
     title.Text = caption
     hint.Text = info
-    if lastSet == mode then
+    local key = mode .. tostring(buttons[1] and buttons[1][4])
+    if lastSet == key then
         return
     end
-    lastSet = mode
+    lastSet = key
     actions:ClearAllChildren()
     local units = mode == "worker" or mode == "scout"
     local training = mode == "hall"
-    local start = if units then 190 elseif training then 152 else 195
+    local start = if units then (if #buttons == 3 then 156 else 190) elseif training then 152 else 195
     local width = 348 - start
-    badge.Visible = units
-    if units then
+    badge.Visible = units and #buttons < 3
+    if badge.Visible then
         W.portrait(badge, mode)
     end
     position(actions, start, 10)
-    local x = if units then 63 else 11
+    local x = if badge.Visible then 63 else 11
     local right = if #buttons == 0 then 345 else start - 6
     position(title, x, 3)
     title.Size = UDim2.fromOffset(right - x, 26)
@@ -316,7 +415,7 @@ function H.commands(caption, info, buttons, mode)
             command(b[2], b[3]),
             b[4]
         )
-        btn.TextSize = 12
+        btn.TextSize = if #buttons == 3 then 11 else 12
         if training then
             local job = R.jobs[b[3]]
             local col = if b[4] then "16212A" else "FCE6BB"

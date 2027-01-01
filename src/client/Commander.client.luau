@@ -10,6 +10,7 @@ local Land = require(script.Parent.Landscape)
 local remote = Shared:WaitForChild("Orders")
 local state
 local selection = {}
+local enqueue = false
 local building, ghost
 local mode = "normal"
 local Selection = require(script.Parent.Selection)
@@ -23,6 +24,9 @@ local function focus(x, z)
     player:SetAttribute("AONFocusRevision", revision)
 end
 local function send(o)
+    if o.op == "move" or o.op == "gather" or o.op == "assist" or o.op == "build" then
+        o.append = enqueue
+    end
     remote:FireServer(o)
 end
 local function ids()
@@ -38,6 +42,7 @@ local function reset()
     S.cancel()
 end
 local function clear()
+    enqueue = false
     reset()
     table.clear(selection)
     building = nil
@@ -58,7 +63,7 @@ local function refresh()
     end
     local selected = building and S.buildings[building]
     if ghost then
-        local info = ghost.error or "Toque para posicionar."
+        local info = ghost.error or R.explanation[ghost.kind]
         H.commands(
             R.houses[ghost.kind].label,
             info,
@@ -74,29 +79,24 @@ local function refresh()
             local note = if state.queue > 0
                 then "Fila  " .. state.queue .. "    •    " .. state.training .. " s"
                 else "Moedas / alimentos"
-            H.commands(
-                name,
-                note,
+            H.commands(name, note, {
+                { "Trabalhador", "train", "worker", true },
                 {
-                    { "Trabalhador", "train", "worker", true },
-                    {
-                        "Explorador",
-                        "train",
-                        "scout",
-                    },
+                    "Explorador",
+                    "train",
+                    "scout",
                 },
-                "hall"
-            )
+            }, "hall")
+        elseif b.progress == 100 and b.kind == "market" then
+            H.commands(name, R.explanation.market, { { "Vender 50", "sell", b.id, true } }, "market" .. b.id)
         else
             local info = if b.progress < 100
                 then "Envie trabalhadores para terminar a obra."
-                elseif b.kind == "farm" then "Toque aqui com um trabalhador para cultivar."
-                elseif b.kind == "depot" then "Recebe madeira, pedra e alimentos."
-                else "Aumenta a população máxima em 5."
+                else R.explanation[b.kind]
             H.commands(name .. (if b.progress < 100 then "  " .. b.progress .. "%" else ""), info, {}, "info")
         end
     elseif next(selection) then
-        local count, workers, first = 0, 0, nil
+        local count, workers, first, queued = 0, 0, nil, 0
         for id in selection do
             local obj = S.units[id]
             if not obj then
@@ -104,6 +104,7 @@ local function refresh()
                 continue
             end
             first = obj.u
+            queued = math.max(queued, first.queued or 0)
             count += 1
             if first.kind == "worker" then
                 workers += 1
@@ -124,7 +125,10 @@ local function refresh()
             elseif count == 1 and first.action ~= "idle" then verbs[first.action]
             elseif workers > 0 then "Mover ou coletar"
             else "Explorar o mapa"
-        local actions = { { "Parar", "stop" } }
+        if queued > 0 then
+            info = "Na fila  " .. queued .. "/" .. R.orderLimit
+        end
+        local actions = { { "Fila", "enqueue", nil, enqueue }, { "Parar", "stop" } }
         if workers > 0 then
             table.insert(actions, { "Construir", "build", nil, true })
         end
@@ -148,7 +152,13 @@ local function action(op, id)
         return
     end
     previous = nil
-    if op == "contacts" then
+    if op == "economy" then
+        H.budget()
+        return
+    elseif op == "tax" then
+        send({ op = "tax", kind = id })
+        return
+    elseif op == "contacts" then
         H.toggle()
         return
     end
@@ -170,16 +180,33 @@ local function action(op, id)
                 break
             end
         end
+    elseif op == "enqueue" then
+        enqueue = not enqueue
+        H.note(
+            if enqueue
+                then "Fila ativa. Toque nos destinos em ordem."
+                else "A próxima ordem substituirá a fila."
+        )
+    elseif op == "sell" then
+        send({ op = "sell", id = id })
     elseif op == "train" then
         send({ op = "train", kind = id })
     elseif op == "stop" then
+        enqueue = false
         send({ op = "stop", ids = ids() })
         reset()
     elseif op == "build" and next(selection) then
         mode = "pick"
     elseif op == "place" then
         mode = "place"
-        ghost = { kind = id, rot = 0, x = state.x - 64, z = state.z }
+        local center = workspace.CurrentCamera.Focus.Position
+        local near = R.dist(center.X, center.Z, state.x, state.z) < 80 ^ 2
+        ghost = {
+            kind = id,
+            rot = 0,
+            x = if near then state.x - (if id == "post" then 104 else 64) else R.snap(center.X),
+            z = if near then state.z else R.snap(center.Z),
+        }
         S.preview(state, ghost)
     elseif op == "rotate" and ghost then
         ghost.rot = (ghost.rot + 1) % 4
@@ -234,6 +261,7 @@ local function hit(pos, right, touch)
     local id = unitAt(pos, touch)
     if id and not right then
         building = nil
+        enqueue = false
         previous = Selection.tap(
             selection,
             S.units,
@@ -256,7 +284,7 @@ local function hit(pos, right, touch)
         end
     end
     for _, b in state.buildings do
-        if b.owner ~= state.nation.id then
+        if b.owner ~= state.nation.id or (b.kind == "road" and b.progress == 100 and next(selection)) then
             continue
         end
         local w, d = R.dimension(b.kind, b.rot)
@@ -269,7 +297,7 @@ local function hit(pos, right, touch)
                 and (
                     b.progress < 100
                     or b.kind == "farm"
-                    or (right and (b.kind == "depot" or b.kind == "hall"))
+                    or (right and (b.kind == "depot" or b.kind == "hall" or b.kind == "post"))
                 )
             then
                 send({ op = "assist", ids = ids(), id = b.id })

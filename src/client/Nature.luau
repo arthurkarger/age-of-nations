@@ -1,7 +1,17 @@
 -- Deterministic island vegetation. Non-interactive detail stays below unit height.
 local A = require(script.Parent.Art)
+local models = require(script.Parent.BotanicalModels)
 local Nature = {}
 local V, T, F, M = Vector3.new, CFrame.Angles, CFrame.new, Enum.Material
+-- The exporter stores each primitive relative to the model's ground plane.
+local function plant(m, key, base, k, detail)
+    for _, v in models[key] do
+        local shape = if v[2] == "wedge" then "wedge" else Enum.PartType[v[2]]
+        local localCF = F(v[8] * k, v[9] * k, v[10] * k, table.unpack(v, 11, 19))
+        local piece = A.part(m, v[1], V(v[5] * k, v[6] * k, v[7] * k), base * localCF, v[4], M[v[3]], shape)
+        piece.CastShadow = not detail
+    end
+end
 local function limb(m, from, to, w)
     local mid = (from + to) * 0.5
     A.part(m, "Branch", V(w, w, (to - from).Magnitude), CFrame.lookAt(mid, to), "644330", M.Wood)
@@ -89,7 +99,14 @@ end
 function Nature.make(n, y)
     local m = A.model(n.kind)
     local rng = Random.new(n.id)
-    if n.kind == "rock" then
+    local seed = rng:NextInteger(1, 10)
+    if n.kind == "rock" and seed <= 8 then
+        plant(m, "granite", CFrame.identity, rng:NextNumber(0.83, 1.2))
+    elseif n.kind == "tree" and seed <= 8 then
+        local biome = math.noise(n.x / 136, n.z / 136, 0.57)
+        local key = if biome > 0.25 or seed == 2 then "cedar" elseif seed % 3 == 0 then "poplar" else "oak"
+        plant(m, key, CFrame.identity, rng:NextNumber(0.75, 1.18))
+    elseif n.kind == "rock" then
         for j = 1, 6 do
             local r = rng:NextNumber(2, 4.8)
             local kind = if j % 3 == 0 then "wedge" else nil
@@ -141,10 +158,10 @@ function Nature.make(n, y)
     return m
 end
 
-local function clump(m, x, y, z, rng, bank)
-    local color = if bank then "9AA555" else "74904B"
+local function clump(m, x, y, z, rng)
+    local color = "74904B"
     for i = 1, 4 do
-        local h = rng:NextNumber(0.89, 1.72) * (if bank then 1.85 else 1)
+        local h = rng:NextNumber(0.89, 1.72)
         local angle = rng:NextNumber(-0.6, 0.6)
         local stalk = A.block(
             m,
@@ -176,8 +193,9 @@ function Nature.scatter(id, ox, oz, height, originX, originZ)
         if y < -3.5 or y > 18 then
             continue
         end
+        local cf = F(x, y, z) * T(0, rng:NextNumber(0, 6.28), 0)
         if y < -1.2 then
-            clump(m, x, y, z, rng, true)
+            plant(m, "reeds", cf, rng:NextNumber(0.76, 1.24), true)
         elseif y > 6 or math.abs(dx) < 5 or math.abs(dz) < 5 or rng:NextNumber() < 0.18 then
             for j = 1, 3 do
                 local size = rng:NextNumber(0.45, 1.32)
@@ -195,6 +213,8 @@ function Nature.scatter(id, ox, oz, height, originX, originZ)
                     T(0, j, 0.25)
                 )
             end
+        elseif i == 1 and id % 3 ~= 0 then
+            plant(m, if id % 3 == 1 then "fern" else "heather", cf, rng:NextNumber(0.73, 1.25), true)
         elseif i == 1 then
             for j = 1, 3 do
                 A.round(
@@ -211,7 +231,7 @@ function Nature.scatter(id, ox, oz, height, originX, originZ)
                 )
             end
         else
-            clump(m, x, y, z, rng, false)
+            clump(m, x, y, z, rng)
             if i == 3 then
                 for j = 1, 4 do
                     A.round(

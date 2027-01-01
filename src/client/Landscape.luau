@@ -12,19 +12,84 @@ local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Include
 params.FilterDescendantsInstances = { land }
 params.IgnoreWater = true
+local spans = {}
+local function deck(x, z)
+    return L.seen[R.tile(x, z)] and R.onBridge(x, z)
+end
 function L.height(x, z)
+    if deck(x, z) then
+        return 0.32
+    end
     local result = workspace:Raycast(V(x, 60, z), V(0, -100, 0), params)
     return result and result.Position.Y or 0
 end
 function L.pick(point)
     local ray = workspace.CurrentCamera:ScreenPointToRay(point.X, point.Y)
+    local bridge = ray.Origin + ray.Direction * ((0.32 - ray.Origin.Y) / math.min(ray.Direction.Y, -0.01))
+    if deck(bridge.X, bridge.Z) then
+        return bridge
+    end
     local hit = workspace:Raycast(ray.Origin, ray.Direction * 2600, params)
     if hit then
         return hit.Position
     end
     return ray.Origin - ray.Direction * ray.Origin.Y / math.min(ray.Direction.Y, -0.01)
 end
+-- Reveal individual bridge sections with the banks, never a whole distant crossing.
+local function revealBridge(tile)
+    local x, z = R.origin(tile)
+    for _, b in R.bridges do
+        local left = math.max(x, b.x - b.width / 2)
+        local right = math.min(x + 32, b.x + b.width / 2)
+        if b.z >= z and b.z < z + 32 and right > left then
+            local section = A.model("Ponte")
+            local w = right - left
+            local cx = (right + left) / 2
+            A.block(section, "Tabuleiro", cx, -0.4, b.z, w, 1.42, b.depth, "906642", M.WoodPlanks)
+            for i = left + 2, right - 1, 4 do
+                A.block(
+                    section,
+                    "Travessa",
+                    i,
+                    0.24,
+                    b.z,
+                    3.86,
+                    0.18,
+                    b.depth,
+                    if i % 12 == 2 then "A47850" else "916543",
+                    M.Wood
+                )
+            end
+            for _, s in { -1, 1 } do
+                local edge = b.z + s * 7.8
+                A.block(section, "Guarda", cx, 2.21, edge, w, 0.45, 0.47, "68503A", M.Wood)
+                for i = left + 4, right - 1, 8 do
+                    A.block(section, "Estaca", i, 0.76, edge, 0.68, 3.68, 0.68, "5C422C")
+                    if (i - b.x) % 16 == 4 then
+                        A.block(section, "Pilar", i, -7, edge, 3.7, 13.5, 2.4, "79746C", M.Cobblestone)
+                        A.block(section, "Coroa", i, -0.62, edge, 4.5, 1.28, 2.96, "938D7D", M.Slate)
+                    end
+                end
+            end
+            section.Parent = scenery
+            spans[tile] = section
+        end
+    end
+end
+local function loop(file, speed)
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxasset://sounds/" .. file
+    sound.Volume = 0
+    sound.PlaybackSpeed = speed
+    sound.Looped = true
+    sound.Parent = game:GetService("SoundService")
+    sound:Play()
+    return sound
+end
+local wind, water
 function L.init()
+    wind = loop("action_falling.mp3", 0.67)
+    water = loop("action_swim.mp3", 0.63)
     local sun = game:GetService("Lighting")
     sun.ClockTime = 15.2
     sun.Brightness = 2.72
@@ -176,9 +241,13 @@ function L.breeze(dt, focus)
     -- rebuilding distant meadows and forests in a single frame.
     local count = 0
     local budget = 8
+    local river = 0
     for tile in L.seen do
         local x, z = R.origin(tile)
         local distance = R.dist(focus.X, focus.Z, x + 16, z + 16)
+        if distance < 116 ^ 2 and L.data[tile]:byte(28) < 60 then
+            river = math.max(river, 1 - math.sqrt(distance) / 116)
+        end
         if distance > 210 ^ 2 then
             removeDetail(tile)
         elseif not details[tile] and distance < 160 ^ 2 and budget > 0 then
@@ -189,6 +258,10 @@ function L.breeze(dt, focus)
     end
     local range = math.clamp(workspace.CurrentCamera.CFrame.Position.Y * 2.15, 225, 730)
     local t = os.clock()
+    if wind and water then
+        wind.Volume = 0.026 + 0.009 * math.sin(t * 0.7)
+        water.Volume += (river * 0.085 - water.Volume) * 0.2
+    end
     local remaining = 25
     for id, node in L.nodes do
         local d = R.dist(focus.X, focus.Z, node.x, node.z)
@@ -225,10 +298,15 @@ function L.update(s)
     Frontier.update(scenery, L.data, s.terrain)
     for _, id in s.lit do
         L.seen[id] = true
+        revealBridge(id)
         paint(id)
     end
     for _, id in s.dim do
         L.seen[id] = nil
+        if spans[id] then
+            spans[id]:Destroy()
+            spans[id] = nil
+        end
         removeDetail(id)
         forget(id)
         paint(id)
@@ -252,7 +330,7 @@ function L.update(s)
         p.Color = C(R.colors[v[4]])
         p.Transparency = 0.3
         p.CastShadow = false
-        p.CFrame = F(v[1], 0.22, v[2]) * T(0, -v[3], 0)
+        p.CFrame = F(v[1], math.max(-4, L.height(v[1], v[2])) + 0.24, v[2]) * T(0, -v[3], 0)
         borders[i] = p
     end
     for j = #borders, #s.borders + 1, -1 do

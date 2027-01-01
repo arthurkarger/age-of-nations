@@ -2,35 +2,54 @@ local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../sh
 local Atlas = require(if script then script.Parent.Atlas else "./Atlas")
 local Routes = require(if script then script.Parent.Routes else "./Routes")
 local Vision = require(if script then script.Parent.Vision else "./Vision")
+local D = require(if script then script.Parent.Development else "./Development")
 local Sim = {}
 Sim.__index = Sim
 Sim.snapshot = Vision.snapshot
 
 function Sim.new(random)
-    return setmetatable(
-        {
-            map = Atlas.new(),
-            random = random,
-            players = {},
-            time = 0,
-            serial = 0,
-            revisions = {},
-            reserved = {},
-        },
-        Sim
-    )
+    return setmetatable({
+        map = Atlas.new(),
+        random = random,
+        players = {},
+        time = 0,
+        serial = 0,
+        revisions = {},
+        reserved = {},
+        roads = {},
+        boundaries = 0,
+    }, Sim)
 end
 local function key(sim)
     sim.serial += 1
     return sim.serial
 end
 local function unit(sim, n, kind, x, z)
-    local u = { id = key(sim), x = x, z = z, kind = kind, action = "idle", load = 0, yaw = math.pi, clock = 0 }
+    local u = {
+        id = key(sim),
+        x = x,
+        z = z,
+        kind = kind,
+        action = "idle",
+        load = 0,
+        orders = {},
+        yaw = math.pi,
+        clock = 0,
+    }
     table.insert(n.units, u)
     return u
 end
-local function structure(sim, n, kind, x, z, rot, progress)
-    local b = { id = key(sim), kind = kind, x = x, z = z, rot = rot, progress = progress }
+local function structure(sim, n, kind, x, z, rot, progress, level)
+    local b = {
+        id = key(sim),
+        kind = kind,
+        x = x,
+        z = z,
+        rot = rot,
+        progress = progress,
+        owner = n.id,
+        y = level or 0,
+    }
     Routes.reserve(sim.map.blocked, b, true)
     table.insert(n.buildings, b)
     return b
@@ -79,8 +98,12 @@ function Sim:found(id, leader, name, flag, culture)
         contacts = {},
         revisions = {},
         tax = 0,
+        rate = 2,
+        posts = {},
+        accrued = 0,
     }
     self.players[id] = n
+    self.boundaries += 1
     structure(self, n, "hall", x, z, 0, 1)
     for j = -2, 2 do
         unit(self, n, "worker", x + j * 8 + 4, z + 20)
@@ -97,6 +120,7 @@ function Sim:remove(id)
     for _, b in p.buildings do
         Routes.reserve(self.map.blocked, b, nil)
     end
+    D.remove(self, p)
     self.players[id] = nil
     self.serial += 1
     for _, n in self.players do
@@ -136,7 +160,7 @@ end
 local function deliver(sim, n, u)
     local best, distance = nil, math.huge
     for _, b in n.buildings do
-        if b.progress == 1 and (b.kind == "hall" or b.kind == "depot") then
+        if b.progress == 1 and (b.kind == "hall" or b.kind == "depot" or b.kind == "post") then
             local d = R.dist(u.x, u.z, b.x, b.z)
             if d < distance then
                 best, distance = b, d
@@ -154,22 +178,37 @@ local function work(sim, n, u, node)
         return go(sim, u, "farm", node)
     end
     if node.left <= 0 then
-        local nextNode, best = nil, 56 ^ 2
+        -- Closed forest interiors may have no free working cell. Avoid stalling
+        -- the group if the nearest remaining trunk cannot be approached.
+        local candidates = {}
         for t in n.view do
             for _, other in sim.map.groups[t] do
-                if other.kind == node.kind and other.left > 0 then
-                    local d = R.dist(node.x, node.z, other.x, other.z)
-                    if d < best then
-                        nextNode, best = other, d
+                if other.kind ~= node.kind or other.left <= 0 then
+                    continue
+                end
+                local d = R.dist(node.x, node.z, other.x, other.z)
+                if d > 72 ^ 2 then
+                    continue
+                end
+                for _, offset in { -1, 1, -R.side, R.side, -R.side - 1, -R.side + 1, R.side - 1, R.side + 1 } do
+                    if not sim.map.blocked[other.id + offset] then
+                        table.insert(candidates, { node = other, distance = d })
+                        break
                     end
                 end
             end
         end
-        if not nextNode then
-            stop(u)
-            return false
+        table.sort(candidates, function(a, b)
+            return a.distance < b.distance or (a.distance == b.distance and a.node.id < b.node.id)
+        end)
+        for j = 1, math.min(3, #candidates) do
+            local nextNode = candidates[j].node
+            if go(sim, u, nextNode.kind, nextNode) then
+                return true
+            end
         end
-        node = nextNode
+        stop(u)
+        return false
     end
     return go(sim, u, node.kind, node)
 end
@@ -214,9 +253,41 @@ local function occupied(sim, x, z, kind, rot)
     end
     return false
 end
+-- Queue only validated destinations or server-owned targets, never the remote packet.
+local function submit(sim, n, u, job, append, fromQueue)
+    if append and not fromQueue and (u.job or #u.orders > 0) then
+        table.insert(u.orders, job)
+        return true
+    end
+    if not append then
+        table.clear(u.orders)
+    end
+    stop(u)
+    local b = job.object
+    if job.op == "move" then
+        return walk(sim, u, "move", job.x, job.z)
+    elseif job.op == "gather" then
+        return work(sim, n, u, b)
+    elseif b.progress < 1 then
+        return go(sim, u, "build", b)
+    elseif b.kind == "farm" then
+        return work(sim, n, u, b)
+    elseif u.load > 0 and (b.kind == "depot" or b.kind == "post" or b.kind == "hall") then
+        return go(sim, u, "drop", b)
+    end
+    return false
+end
 function Sim:order(n, o)
     local k = o.kind
-    if o.op == "train" then
+    if o.op == "tax" then
+        if type(k) ~= "number" or k % 1 ~= 0 or not R.taxRates[k] then
+            return "Imposto inválido."
+        end
+        n.rate = k
+        return nil
+    elseif o.op == "sell" then
+        return D.sell(n, o.id)
+    elseif o.op == "train" then
         local cost = validKind(k, R.jobs)
         if not cost then
             return "Unidade inválida."
@@ -239,20 +310,34 @@ function Sim:order(n, o)
     if #list == 0 then
         return "Selecione uma unidade adequada."
     end
+    local append = o.append == true and o.op ~= "stop"
+    if append then
+        for _, u in list do
+            if #u.orders >= R.orderLimit then
+                return "Fila cheia. Limite de 8 ordens por unidade."
+            end
+        end
+    end
     if o.op == "stop" then
         for _, u in list do
+            table.clear(u.orders)
             stop(u)
         end
     elseif o.op == "move" and number(o.x) and number(o.z) then
         if #list == 1 then
-            stop(list[1])
-            walk(self, list[1], "move", o.x, o.z)
+            submit(self, n, list[1], { op = "move", x = o.x, z = o.z }, append)
         else
             local paths = Routes.group(self.map.blocked, list, o.x, o.z)
             for _, u in list do
                 local path = paths[u.id]
-                stop(u)
-                u.path, u.goal, u.job, u.action = path, { path.x or o.x, path.z or o.z }, "move", "walk"
+                local x, z = path.x or o.x, path.z or o.z
+                if append and (u.job or #u.orders > 0) then
+                    table.insert(u.orders, { op = "move", x = x, z = z })
+                else
+                    table.clear(u.orders)
+                    stop(u)
+                    u.path, u.goal, u.job, u.action = path, { x, z }, "move", "walk"
+                end
             end
         end
     elseif o.op == "gather" and type(o.id) == "number" then
@@ -261,8 +346,7 @@ function Sim:order(n, o)
             return "Recurso fora da visão."
         end
         for _, u in list do
-            stop(u)
-            work(self, n, u, node)
+            submit(self, n, u, { op = "gather", object = node }, append)
         end
     elseif o.op == "assist" then
         local b = building(n, o.id)
@@ -270,16 +354,7 @@ function Sim:order(n, o)
             return "Escolha uma construção sua."
         end
         for _, u in list do
-            if b.progress < 1 then
-                stop(u)
-                go(self, u, "build", b)
-            elseif b.kind == "farm" then
-                stop(u)
-                work(self, n, u, b)
-            elseif u.load > 0 then
-                stop(u)
-                go(self, u, "drop", b.kind == "depot" and b or n.buildings[1])
-            end
+            submit(self, n, u, { op = "assist", object = b }, append)
         end
     elseif o.op == "build" and validKind(k, R.houses) and k ~= "hall" then
         if
@@ -293,22 +368,24 @@ function Sim:order(n, o)
             return "Posição inválida."
         end
         local x, z = R.snap(o.x), R.snap(o.z)
-        local err = R.fit(n, k, x, z, o.rot, n.buildings, self.map.nodes)
+        local err, level = D.site(self, n, k, x, z, o.rot)
         if err then
             return err
         end
-        if occupied(self, x, z, k, o.rot) then
+        if k ~= "road" and occupied(self, x, z, k, o.rot) then
             return "Afaste as unidades da obra."
         end
         local cost = R.houses[k]
         if n.cash < cost.cash or n.stock < cost.stock then
             return "Faltam moedas ou recursos."
         end
-        local b = structure(self, n, k, x, z, o.rot, 0)
+        local b = structure(self, n, k, x, z, o.rot, 0, level)
         local assigned = false
         for _, u in list do
-            stop(u)
-            if go(self, u, "build", b) then
+            if append and (u.job or #u.orders > 0) and not Routes.find(self.map.blocked, u, x, z, b) then
+                continue
+            end
+            if submit(self, n, u, { op = "assist", object = b }, append) then
                 assigned = true
             end
         end
@@ -341,7 +418,7 @@ local function recruit(sim, n)
     end
 end
 local function advance(sim, u, dt)
-    local travel = R.jobs[u.kind].speed * dt
+    local travel = R.jobs[u.kind].speed * dt * D.roadBonus(sim, u.x, u.z)
     while #u.path > 0 do
         local path = u.path
         local i, x, z = path.waypoint, path.wx, path.wz
@@ -403,27 +480,37 @@ local function update(sim, n, u, dt)
     if u.job == "build" then
         if t.progress < 1 then
             t.progress = math.min(1, t.progress + dt / R.houses[t.kind].seconds)
-            if t.progress == 1 and t.kind == "home" then
-                n.cap = math.min(n.cap + 5, R.maxPopulation)
+            if t.progress == 1 then
+                D.complete(sim, n, t)
             end
         end
         if t.progress >= 1 then
             stop(u)
-            if t.kind == "farm" then
+            if t.kind == "farm" and #u.orders == 0 then
                 work(sim, n, u, t)
             end
         end
     elseif u.job == "drop" then
         n[u.cargo] += u.load
-        u.load = 0
+        u.load, u.carry = 0, nil
         local resume = u.resume
         stop(u)
-        if resume then
+        if resume and #u.orders == 0 then
             work(sim, n, u, resume)
         end
     elseif u.clock >= 2.6 then
         local farming = u.job == "farm"
-        u.load = if farming then 16 else math.min(20, t.left)
+        if not farming and t.left <= 0 then
+            if #u.orders > 0 then
+                stop(u)
+            else
+                work(sim, n, u, t)
+            end
+            return
+        end
+        local amount = D.harvest(n, t)
+        u.load = if farming then amount else math.min(amount, t.left)
+        u.carry = t.kind
         u.cargo = if farming then "food" else "stock"
         if not farming then
             t.left -= u.load
@@ -442,11 +529,7 @@ function Sim:step(dt)
     end
     self.time += dt
     for _, n in self.players do
-        n.tax += dt
-        if n.tax >= 10 then
-            n.tax -= 10
-            n.cash += 20
-        end
+        D.tick(n, dt)
         local q = n.queue[1]
         if q then
             q.time -= dt
@@ -456,6 +539,9 @@ function Sim:step(dt)
         end
         for _, u in n.units do
             update(self, n, u, dt)
+            if not u.job and #u.orders > 0 then
+                submit(self, n, u, table.remove(u.orders, 1), true, true)
+            end
         end
     end
 end

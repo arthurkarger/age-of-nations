@@ -1,11 +1,11 @@
-# Age of Nations · 0.1.1 | Controles e ambientação
+# Age of Nations · 0.2.0 | Fronteiras e economia
 
 RTS multiplayer para Roblox. O Vale dos Três Vaus é um mapa fictício fixo de 2.048 × 2.048 studs com seis locais de fundação sorteados por servidor. A partida começa em 1800. O relógio avança um ano a cada 90 segundos, sem desbloqueios tecnológicos nesta versão.
 
 ## Primeiros minutos
 
-1. Escolha um nome, uma bandeira e um estilo cultural. A capital na tela de fundação mostra o estilo russo ou europeu ocidental. Ambos têm os mesmos custos. O servidor filtra nomes personalizados. Se a filtragem estiver indisponível, use **Gerar**.
-2. Selecione um dos cinco trabalhadores e toque numa árvore ou rocha. Ele transporta a carga até a capital ou o centro de coleta mais próximo. Madeira e pedra entram no mesmo estoque. A renda é de 20 moedas a cada 10 segundos.
+1. Escolha um nome, uma bandeira e um estilo cultural. A capital na tela de fundação mostra o estilo russo, europeu ocidental, egípcio ou sul-americano. As quatro culturas têm os mesmos custos e atributos. O servidor filtra nomes personalizados. Se a filtragem estiver indisponível, use **Gerar**.
+2. Selecione um dos cinco trabalhadores e toque numa árvore ou rocha. Ele transporta a carga até a capital, posto avançado ou centro de coleta mais próximo. Madeira e pedra entram no mesmo estoque. Se o recurso acabar, ele procura outro do mesmo tipo a até 72 studs. Um sinal de exclamação identifica trabalhadores ociosos.
 3. Com um trabalhador selecionado, escolha **Construir**, selecione uma obra, toque no terreno dentro da fronteira e use **Girar** ou **Confirmar**. Uma obra interrompida aceita novos trabalhadores. Trabalhadores designados a uma fazenda levam alimentos aos depósitos.
 4. Toque no nome da nação para voltar à capital e recrutar. Uma casa acrescenta cinco vagas. A fila aceita cinco unidades e reserva a população.
 5. Selecione o explorador pelo chapéu com pluma e toque no terreno ou no minimapa. A parte escura é desconhecida. Áreas visitadas ficam esmaecidas ao sair da visão. Cruze uma fronteira para registrar bandeira, nome, cultura e governante em **Nações**. Os saldos e as ordens de outros jogadores permanecem privados.
@@ -23,13 +23,33 @@ RTS multiplayer para Roblox. O Vale dos Três Vaus é um mapa fictício fixo de 
 | Girar prévia | R ou Girar | Girar |
 | Cancelar ou limpar seleção | Tecla X ou × no painel | × no painel |
 
-A nação começa com 1.000 moedas, 500 recursos, 300 alimentos, uma capital, cinco trabalhadores e um explorador. São 15 vagas, com teto de 45. Não há salvamento entre servidores. Ao sair da partida a nação é removida. Não há combate, política, diplomacia, comércio ou pesquisa nesta versão.
+A nação começa com 1.000 moedas, 500 recursos, 300 alimentos, uma capital, cinco trabalhadores e um explorador. São 15 vagas, com teto de 45. Não há salvamento entre servidores. Ao sair da partida a nação é removida. Não há combate, partidos, diplomacia, comércio entre jogadores ou pesquisa nesta versão.
+
+## Expansão e economia
+
+Toque nos recursos do topo para abrir o orçamento, consultar a renda, os gastos e o número de trabalhadores ociosos. A barra usa o espaço superior livre do Roblox. Quando os dois painéis não cabem, a interface acomoda cada um no primeiro espaço seguro.
+
+- Impostos baixos, médios e altos rendem 12, 18 e 30 moedas por habitante por minuto. A coleta corresponde a 120%, 100% ou 80% da produção normal. A arrecadação é proporcional ao tempo em cada alíquota. O pagamento e o desconto da manutenção ocorrem a cada 10 segundos.
+- A cada 10 segundos, cada grupo de até três habitantes consome um alimento. Sem alimento, a produção cai 35%. A fazenda continua funcionando para permitir a recuperação.
+- Selecione a unidade e ative **Fila** para acumular até oito ordens pendentes. Com uma ordem aguardando, o trabalhador termina a entrega atual e passa para a seguinte. **Parar** interrompe a tarefa e limpa a fila. Obras confirmadas já consomem o custo e continuam no terreno para retomada.
+
+| Aba de construção | Edifícios e efeito |
+|---|---|
+| Vila | Casa, fazenda e centro de coleta. |
+| Produção | Serraria, mina e moinho aumentam em 50% a carga de madeira, pedra e alimento coletada até 80 studs do respectivo edifício. O mesmo bônus não se acumula. |
+| Expansão | Posto avançado, mercado e estrada. O mercado vende 50 recursos por 75 moedas. Cada trecho de estrada aumenta a velocidade de passagem em 40%. |
+
+O posto deve ficar nos últimos 40 studs do lado interno da fronteira. Ao ser concluído, incorpora um círculo de 96 studs de raio, revela terreno e recebe cargas. Cada nação aceita até oito postos. O servidor protege as regiões das outras capitais, inclusive os pontos de início ainda livres. As três pontes sobre o rio são passagens descobertas durante a exploração.
 
 ## Estrutura
 
 - `src/server` mantém o mapa, rotas, economia, limites, visibilidade e contatos. A simulação usa passos de 100 ms. O servidor envia atualizações individuais a cada 200 ms e, entre elas, posições intermediárias das unidades próprias em movimento. Setores de relevo são enviados uma vez por descoberta.
 - `src/shared` reúne câmera, dimensões, custos e validação geométrica. A interface também usa as regras para prever erros de posicionamento.
 - `src/client` ajusta a câmera estratégica da 0.0.2, recebe ordens de toque ou mouse, monta o terreno local e desenha personagens R6, ferramentas, construções e HUD. As roupas e os edifícios usam materiais nativos, acessórios e geometria procedural. Os efeitos de trabalho e a interpolação rodam no cliente.
+
+## Modelos de vegetação
+
+O arquivo `src/client/BotanicalModels.luau` contém as formas, cores e transformações de sete modelos criados com Blender. O cliente recompõe as peças com materiais nativos e varia a rotação, a escala e a espécie. Os detalhes de solo aparecem perto da câmera. Para regenerar o arquivo com Blender 4.3, execute `blender -b --factory-startup --python-exit-code 1 -P tools/blender_nature.py`. Acrescente `-- --preview` para renderizar o conjunto em `../flora.png`.
 
 ## Validação
 
@@ -39,6 +59,8 @@ Da raiz do repositório, execute os comandos abaixo com Luau CLI e Rojo disponí
 luau tests/check.luau
 luau tests/controls.luau
 luau tests/crossings.luau
+luau tests/expansion.luau
+luau tests/insets.luau
 luau-compile --null src/client/*.luau src/server/*.luau src/shared/*.luau
 rojo build default.project.json -o AgeOfNations.rbxlx
 ```

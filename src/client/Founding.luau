@@ -59,7 +59,7 @@ return function(root, send)
     end
     W.label(left, 18, 343, 352, 26, "ESTILO CULTURAL", 12, "D9B876", true)
     cultureButton = W.button(left, 18, 373, 352, 46, "", function()
-        culture = 3 - culture
+        culture = culture % #R.cultures + 1
         refresh()
     end)
     local function rollFlag()
@@ -86,7 +86,7 @@ return function(root, send)
     end
     W.button(right, 20, 335, 139, 52, "Sortear tudo", function()
         rollName()
-        culture = rng:NextInteger(1, 2)
+        culture = rng:NextInteger(1, #R.cultures)
         rollFlag()
     end)
     local start
