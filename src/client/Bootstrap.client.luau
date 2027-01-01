@@ -5,15 +5,6 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-local function onInterface(input)
-    local gui = playerGui:FindFirstChild("RTSHUD")
-    if not gui then return false end
-    for _, obj in playerGui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y) do
-        if obj:IsDescendantOf(gui) and obj.Active then return true end
-    end
-    return false
-end
 
 local target = Vector3.zero
 local focus = Vector3.zero
@@ -43,13 +34,6 @@ local function clampTarget(position: Vector3): Vector3
     return Vector3.new(math.clamp(position.X, -limit, limit), 0,
         math.clamp(position.Z, -limit, limit))
 end
-
-local function focusNation()
-    local n = config.Nations[player:GetAttribute("Country") or ""]
-    if n then target = Vector3.new(n.X,0,n.Z); focus=target; targetHeight=config.CameraHeight; height=targetHeight end
-end
-player:GetAttributeChangedSignal("Country"):Connect(focusNation)
-focusNation()
 
 local function zoom(factor: number)
     targetHeight = math.clamp(targetHeight * factor, config.MinCameraHeight, config.MaxCameraHeight)
@@ -95,7 +79,7 @@ end)
 UserInputService.TouchStarted:Connect(function(input, processed)
     -- The default mobile controller can mark world touches as processed. We
     -- have no game UI; only ignore processed touches near Roblox's top bar.
-    if onInterface(input) or touchPositions[input] ~= nil then return end
+    if touchPositions[input] ~= nil then return end
     if processed and input.Position.Y < 100 then return end
     touchPositions[input] = touchPoint(input)
     table.insert(touchOrder, input)

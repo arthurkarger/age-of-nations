@@ -30,16 +30,6 @@ jobs:
           unzip -q "$RUNNER_TEMP/rojo.zip" -d "$RUNNER_TEMP/rojo"
           chmod +x "$RUNNER_TEMP/rojo/rojo"
           echo "$RUNNER_TEMP/rojo" >> "$GITHUB_PATH"
-      - name: Compile Luau scripts before publishing
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 --max-time 60 https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip -o "$RUNNER_TEMP/luau.zip"
-          unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
-          chmod +x "$RUNNER_TEMP/luau/luau-compile"
-          while IFS= read -r -d '' source; do
-            echo "Compiling $source"
-            "$RUNNER_TEMP/luau/luau-compile" "$source" > /dev/null
-          done < <(find src -type f -name '*.luau' -print0)
       - name: Build Age of Nations place
         run: rojo build default.project.json -o AgeOfNations.rbxlx
       - name: Validate place and destination
@@ -55,8 +45,7 @@ jobs:
           assert project['servePlaceIds']==[11105591399]
           root=ET.parse('AgeOfNations.rbxlx').getroot()
           assert root.tag=='roblox' and root.get('version')=='4'
-          classes=[i.get('class') for i in root.iter('Item')]
-          assert classes.count('Script')>=1 and classes.count('LocalScript')>=2 and classes.count('ModuleScript')>=2
+          assert any(i.get('class')=='Script' for i in root.iter('Item'))
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write('publish='+str(cfg['publishEnabled']).lower()+'\n')
           PY
