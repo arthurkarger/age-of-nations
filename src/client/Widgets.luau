@@ -32,7 +32,13 @@ function W.shade(p, c1, c2, angle)
 end
 function W.panel(parent, x, y, w, h)
     local f = W.frame(parent, x, y, w, h, "FFFFFF")
-    W.shade(f, "203343", "0D1925")
+    W.shade(f, "223543", "0B1522")
+    local fillet = W.frame(f, 4, 2, w - 8, 1, "CFAE69")
+    fillet.BackgroundTransparency = 0.45
+    for _, a in { 3, w - 7 } do
+        local pin = W.frame(f, a, 2, 4, 4, "D8B772")
+        pin.Rotation = 45
+    end
     W.stroke(f)
     f.Active = true
     return f
@@ -115,6 +121,33 @@ function W.icon(parent, x, y, kind)
             rect(12 - j * 9, 2 + j * 2, 8, 8, c, 0, true)
             rect(9 - j * 9, 11 + j * 2, 14, 9, c, 0, true)
         end
+    end
+end
+-- Small illustrated busts distinguish the two civilian roles even when zoomed out.
+function W.portrait(holder, mode)
+    holder:ClearAllChildren()
+    local scout = mode == "scout"
+    local function piece(x, y, w, h, color, angle, radius)
+        local f = W.frame(holder, x, y, w, h, color)
+        f.Rotation = angle or 0
+        if radius then
+            Instance.new("UICorner", f).CornerRadius = UDim.new(0, radius)
+        end
+    end
+    W.stroke(holder, "977E52")
+    piece(2, 2, 44, 44, "2C434A", 0, 22)
+    piece(8, 32, 32, 14, if scout then "4A775F" else "BB9C75", 0, 4)
+    piece(18, 26, 12, 10, "B7774F")
+    piece(13, 12, 22, 18, "E4B183", 0, 4)
+    piece(13, 12, 5, 15, "765038")
+    piece(21, 20, 2, 4, "342D2A")
+    piece(30, 20, 2, 4, "342D2A")
+    piece(12, 7, 24, 10, if scout then "244336" else "C89746", 0, 5)
+    piece(12, 12, 24, 4, if scout then "C17E4C" else "764E32")
+    piece(6, 15, 36, 3, if scout then "17332F" else "E1B567", -4, 2)
+    piece(21, 30, 5, 17, "513720", -43)
+    if scout then
+        piece(11, 3, 4, 13, "F7D387", -30, 2)
     end
 end
 return W

@@ -12,8 +12,8 @@ local state
 local selection = {}
 local building, ghost
 local mode = "normal"
-local group = false
-local scoutIndex = 0
+local Selection = require(script.Parent.Selection)
+local previous
 local revision = 0
 local V2 = Vector2.new
 
@@ -41,7 +41,7 @@ local function clear()
     reset()
     table.clear(selection)
     building = nil
-    group = false
+    previous = nil
 end
 local verbs = {
     walk = "Em marcha",
@@ -58,7 +58,7 @@ local function refresh()
     end
     local selected = building and S.buildings[building]
     if ghost then
-        local info = ghost.error or "Toque no chão para posicionar e confirme a obra."
+        local info = ghost.error or "Toque para posicionar."
         H.commands(
             R.houses[ghost.kind].label,
             info,
@@ -72,46 +72,28 @@ local function refresh()
         local name = R.houses[b.kind].label
         if b.kind == "hall" then
             local note = if state.queue > 0
-                then "Fila de " .. state.queue .. "   /   Próxima unidade em " .. state.training .. " s"
-                else "Custo em moedas e alimentos"
+                then "Fila  " .. state.queue .. "    •    " .. state.training .. " s"
+                else "Moedas / alimentos"
             H.commands(
                 name,
                 note,
-                { { "Trabalhador   40 / 45", "train", "worker", true }, {
-                    "Explorador   60 / 65",
-                    "train",
-                    "scout",
-                } },
+                {
+                    { "Trabalhador", "train", "worker", true },
+                    {
+                        "Explorador",
+                        "train",
+                        "scout",
+                    },
+                },
                 "hall"
             )
-        elseif b.progress < 100 then
-            H.commands(
-                name .. "  " .. b.progress .. "%",
-                "Envie trabalhadores para continuar a obra.",
-                { { "Enviar trabalhador", "assign", b.id, true } },
-                "assist" .. b.id
-            )
-        elseif b.kind == "farm" then
-            H.commands(
-                name,
-                "Cada trabalhador designado produz alimentos.",
-                { { "Enviar trabalhador", "assign", b.id, true } },
-                "farm" .. b.id
-            )
-        elseif b.kind == "depot" then
-            H.commands(
-                name,
-                "Recebe cargas de recursos e alimentos.",
-                { { "Selecionar trabalhadores", "workers" } },
-                "depot"
-            )
         else
-            H.commands(
-                name,
-                "Adiciona 5 vagas. Limite da partida de " .. R.maxPopulation .. ".",
-                { { "Recrutar na capital", "capital" } },
-                "home"
-            )
+            local info = if b.progress < 100
+                then "Envie trabalhadores para terminar a obra."
+                elseif b.kind == "farm" then "Toque aqui com um trabalhador para cultivar."
+                elseif b.kind == "depot" then "Recebe madeira, pedra e alimentos."
+                else "Aumenta a população máxima em 5."
+            H.commands(name .. (if b.progress < 100 then "  " .. b.progress .. "%" else ""), info, {}, "info")
         end
     elseif next(selection) then
         local count, workers, first = 0, 0, nil
@@ -132,32 +114,23 @@ local function refresh()
             refresh()
             return
         end
-        local caption = if count == 1 then R.jobs[first.kind].label else count .. " unidades"
-        local note = if mode == "move"
-            then "Toque no terreno ou no minimapa para marchar."
-            elseif group then "Toque em unidades para adicionar ou remover do grupo."
-            elseif workers > 0 then "Toque na árvore, pedra, fazenda ou destino."
-            else "Cruze fronteiras para conhecer outras nações."
-        if count == 1 and mode == "normal" and not group then
-            local status = if (first.load or 0) > 0 then "Carga " .. first.load else verbs[first.action]
-            if first.action ~= "idle" then
-                note = status
-                    .. "   /   "
-                    .. (if workers > 0 then "Toque no chão para mover." else "Exploração")
-            end
-        end
-        local actions =
-            { { "Mover", "move" }, { "Parar", "stop" }, { if group then "Concluir" else "Grupo", "group" } }
+        local caption = if count == 1
+            then R.jobs[first.kind].label
+            elseif workers == count then count .. " trabalhadores"
+            elseif workers == 0 then count .. " exploradores"
+            else count .. " unidades"
+        local info = if count == 1 and (first.load or 0) > 0
+            then "Carga " .. first.load
+            elseif count == 1 and first.action ~= "idle" then verbs[first.action]
+            elseif workers > 0 then "Mover ou coletar"
+            else "Explorar o mapa"
+        local actions = { { "Parar", "stop" } }
         if workers > 0 then
             table.insert(actions, { "Construir", "build", nil, true })
         end
-        H.commands(caption, note, actions, "unit")
+        H.commands(caption, info, actions, if workers > 0 then "worker" else "scout")
     else
-        H.commands(state.nation.name, "Toque em uma unidade ou selecione um grupo.", {
-            { "Capital", "capital" },
-            { "Explorar", "scout" },
-            { "Construir", "build", nil, true },
-        }, "empty")
+        H.commands("", "", {}, "empty")
     end
 end
 local function move(x, z)
@@ -168,24 +141,13 @@ local function move(x, z)
     z = math.clamp(z, 4 - R.half, R.half - 4)
     send({ op = "move", x = x, z = z, ids = ids() })
     S.ping(x, z)
-    mode, group = "normal", false
-end
-local function available()
-    local fallback
-    for _, u in state.units do
-        if u.owner == state.nation.id and u.kind == "worker" then
-            if u.action == "idle" then
-                return u.id
-            end
-            fallback = fallback or u.id
-        end
-    end
-    return fallback
+    previous = nil
 end
 local function action(op, id)
     if not state then
         return
     end
+    previous = nil
     if op == "contacts" then
         H.toggle()
         return
@@ -208,50 +170,12 @@ local function action(op, id)
                 break
             end
         end
-    elseif op == "scout" or op == "workers" then
-        clear()
-        local scouts = {}
-        for _, u in state.units do
-            if u.owner ~= state.nation.id then
-                continue
-            end
-            if u.kind == "scout" then
-                table.insert(scouts, u)
-            elseif op == "workers" then
-                selection[u.id] = true
-            end
-        end
-        if op == "scout" and #scouts > 0 then
-            scoutIndex = scoutIndex % #scouts + 1
-            local u = scouts[scoutIndex]
-            selection[u.id] = true
-            focus(u.x, u.z)
-        end
     elseif op == "train" then
         send({ op = "train", kind = id })
-    elseif op == "assign" then
-        local w = available()
-        if w then
-            send({ op = "assist", id = id, ids = { w } })
-        end
     elseif op == "stop" then
         send({ op = "stop", ids = ids() })
         reset()
-    elseif op == "group" then
-        group = not group
-        mode = "normal"
-    elseif op == "move" then
-        group = false
-        mode = "move"
-    elseif op == "build" then
-        if not next(selection) then
-            local w = available()
-            if not w then
-                return
-            end
-            selection[w] = true
-        end
-        group = false
+    elseif op == "build" and next(selection) then
         mode = "pick"
     elseif op == "place" then
         mode = "place"
@@ -270,7 +194,7 @@ local function action(op, id)
         reset()
     elseif op == "map" then
         local x, z = (id.X * 2 - 1) * R.half, (id.Y * 2 - 1) * R.half
-        if mode == "move" then
+        if mode == "normal" and next(selection) then
             move(x, z)
         else
             focus(x, z)
@@ -278,13 +202,16 @@ local function action(op, id)
     end
     refresh()
 end
-local function unitAt(pos)
-    local nearest, best = nil, if UIS.TouchEnabled then 25 else 15
+local function unitAt(pos, touch)
+    local cam = workspace.CurrentCamera
+    local pixels = cam.ViewportSize.Y
+        / (2 * math.max(cam.CFrame.Position.Y, 1) * math.tan(math.rad(cam.FieldOfView * 0.5)))
+    local nearest, best = nil, math.clamp(2.7 * pixels, if touch then 17 else 9, if touch then 36 else 29)
     for id, obj in S.units do
         if obj.u.owner ~= state.nation.id then
             continue
         end
-        local p, ok = workspace.CurrentCamera:WorldToViewportPoint(obj.point + Vector3.new(0, 3, 0))
+        local p, ok = workspace.CurrentCamera:WorldToScreenPoint(obj.point + Vector3.new(0, 3.65, 0))
         local d = (V2(p.X, p.Y) - pos).Magnitude
         if ok and d < best then
             nearest, best = id, d
@@ -292,7 +219,7 @@ local function unitAt(pos)
     end
     return nearest
 end
-local function hit(pos, right)
+local function hit(pos, right, touch)
     if not state or H.modal() or mode == "pick" then
         return
     end
@@ -304,29 +231,23 @@ local function hit(pos, right)
         refresh()
         return
     end
-    if mode == "move" then
-        move(x, z)
-        refresh()
-        return
-    end
-    local id = unitAt(pos)
-    local add = group or UIS:IsKeyDown(Enum.KeyCode.LeftShift)
+    local id = unitAt(pos, touch)
     if id and not right then
-        if not add then
-            clear()
-        end
         building = nil
-        if add and selection[id] then
-            selection[id] = nil
-        else
-            selection[id] = true
-        end
+        previous = Selection.tap(
+            selection,
+            S.units,
+            state.nation.id,
+            id,
+            UIS:IsKeyDown(Enum.KeyCode.LeftShift),
+            os.clock(),
+            previous
+        )
         refresh()
         return
     end
-    if group then
-        return
-    end
+    previous = nil
+    local targetType, targetId = S.target(pos)
     local worker = false
     for i in selection do
         if S.units[i].u.kind == "worker" then
@@ -339,9 +260,13 @@ local function hit(pos, right)
             continue
         end
         local w, d = R.dimension(b.kind, b.rot)
-        if math.abs(x - b.x) <= w / 2 and math.abs(z - b.z) <= d / 2 then
+        if
+            (targetType == "building" and targetId == b.id)
+            or (not targetType and math.abs(x - b.x) <= w / 2 and math.abs(z - b.z) <= d / 2)
+        then
             if
-                worker and (
+                worker
+                and (
                     b.progress < 100
                     or b.kind == "farm"
                     or (right and (b.kind == "depot" or b.kind == "hall"))
@@ -358,11 +283,14 @@ local function hit(pos, right)
         end
     end
     if worker then
-        local nearest, best = nil, math.max(7, workspace.CurrentCamera.CFrame.Position.Y * 0.046) ^ 2
-        for _, n in Land.nodes do
-            local d = R.dist(x, z, n.x, n.z - (if n.kind == "tree" then 4 else 1))
-            if d < best then
-                nearest, best = n, d
+        local nearest = if targetType == "resource" then Land.nodes[targetId] else nil
+        if not targetType then
+            local best = 4.2 ^ 2
+            for _, node in Land.nodes do
+                local d = R.dist(x, z, node.x, node.z)
+                if d < best then
+                    nearest, best = node, d
+                end
             end
         end
         if nearest then
@@ -384,7 +312,7 @@ local touchCount = 0
 local touches = {}
 local mouseStart, rightStart
 local overlay = Instance.new("ScreenGui")
-overlay.IgnoreGuiInset = true
+overlay.IgnoreGuiInset = false
 overlay.Name = "AONSelection"
 overlay.ResetOnSpawn = false
 overlay.Parent = player.PlayerGui
@@ -404,7 +332,7 @@ local function drag(a, b)
         if obj.u.owner ~= state.nation.id then
             continue
         end
-        local p, ok = workspace.CurrentCamera:WorldToViewportPoint(obj.point + Vector3.new(0, 3, 0))
+        local p, ok = workspace.CurrentCamera:WorldToScreenPoint(obj.point + Vector3.new(0, 3.65, 0))
         if ok and (p.X - a.X) * (p.X - b.X) <= 0 and (p.Y - a.Y) * (p.Y - b.Y) <= 0 then
             selection[id] = true
         end
@@ -415,18 +343,12 @@ UIS.InputBegan:Connect(function(i, processed)
     if i.UserInputType == Enum.UserInputType.Touch then
         touchCount += 1
         if touchCount > 1 then
+            previous = nil
             table.clear(touches)
         end
         if touchCount == 1 and state and not H.modal() then
             if processed then
-                if i.Position.Y < 100 then
-                    return
-                end
-                for _, item in player.PlayerGui:GetGuiObjectsAtPosition(i.Position.X, i.Position.Y) do
-                    if item.Active then
-                        return
-                    end
-                end
+                return
             end
             touches[i] = position(i)
         end
@@ -448,7 +370,8 @@ UIS.InputBegan:Connect(function(i, processed)
     end
 end)
 UIS.InputChanged:Connect(function(i)
-    if touches[i] and (position(i) - touches[i]).Magnitude > 12 then
+    if touches[i] and (position(i) - touches[i]).Magnitude > R.dragThreshold then
+        previous = nil
         touches[i] = nil
     end
     if i.UserInputType == Enum.UserInputType.MouseMovement then
@@ -466,8 +389,12 @@ end)
 UIS.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.Touch then
         touchCount = math.max(0, touchCount - 1)
-        if touches[i] and (position(i) - touches[i]).Magnitude <= 12 then
-            hit(position(i))
+        if
+            touches[i]
+            and i.UserInputState ~= Enum.UserInputState.Cancel
+            and (position(i) - touches[i]).Magnitude <= R.dragThreshold
+        then
+            hit(touches[i], false, true)
         end
         touches[i] = nil
     elseif i.UserInputType == Enum.UserInputType.MouseButton1 and mouseStart then
@@ -487,6 +414,7 @@ UIS.InputEnded:Connect(function(i)
     end
 end)
 UIS.WindowFocusReleased:Connect(function()
+    previous = nil
     touchCount, mouseStart, rightStart = 0, nil, nil
     table.clear(touches)
     rectangle.Visible = false
@@ -498,6 +426,10 @@ end)
 Land.init()
 H.init(action, send)
 remote.OnClientEvent:Connect(function(kind, s)
+    if kind == "motion" then
+        S.motion(s)
+        return
+    end
     if kind == "note" then
         H.retry()
         H.note(s)

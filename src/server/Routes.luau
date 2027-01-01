@@ -62,7 +62,8 @@ local function nearest(blocked, x, z)
                     local b = z + (if k == 1 then side else j) * 8
                     local i = R.cell(a, b)
                     if math.abs(a) < R.half and math.abs(b) < R.half and not blocked[i] then
-                        local d = R.dist(x, z, a, b)
+                        local cx, cz = R.coords(i)
+                        local d = R.dist(x, z, cx, cz)
                         if d < dist then
                             best, dist = i, d
                         end
@@ -70,11 +71,11 @@ local function nearest(blocked, x, z)
                 end
             end
         end
-        if best then
+        if best and dist <= (r * 8) ^ 2 then
             return best
         end
     end
-    return start
+    return best or start
 end
 function Routes.group(blocked, units, x, z)
     local goal = nearest(blocked, x, z)
@@ -89,7 +90,7 @@ function Routes.group(blocked, units, x, z)
             starts[i] = true
         end
     end
-    while head <= #queue and remaining > 0 do
+    while head <= #queue and (remaining > 0 or #queue < #units * 2) do
         local i = queue[head]
         head += 1
         if starts[i] then
@@ -107,9 +108,29 @@ function Routes.group(blocked, units, x, z)
             queue[#queue + 1] = j
         end
     end
-    local claimed, paths = {}, {}
+    -- The destination stays at the center. Sort a small set of reachable cells into rings.
+    local gx, gz = R.coords(goal)
+    local offsetX, offsetZ = 0, 0
+    if goal == R.cell(x, z) then
+        offsetX, offsetZ = x - gx, z - gz
+    end
+    local slots, paths = {}, {}
+    for j = 1, math.min(#units * 2, #queue) do
+        table.insert(slots, queue[j])
+    end
+    table.sort(slots, function(a, b)
+        local ax, az = R.coords(a)
+        local bx, bz = R.coords(b)
+        local da, db = R.dist(ax, az, gx, gz), R.dist(bx, bz, gx, gz)
+        return da < db or (da == db and a < b)
+    end)
+    local rank = 0
     for _, u in units do
         local i = R.cell(u.x, u.z)
+        rank += 1
+        local slot = slots[rank] or goal
+        local sx, sz = R.coords(slot)
+        local targetX, targetZ = sx + offsetX, sz + offsetZ
         local track = {}
         if not distance[i] then
             -- Units between cells may have rounded into a freshly placed obstacle.
@@ -121,7 +142,7 @@ function Routes.group(blocked, units, x, z)
                 end
             end
         end
-        while distance[i] and distance[i] > 0 do
+        while distance[i] and distance[i] > 7 do
             local nextCell, score = nil, 0
             for k, off in offsets do
                 local j = i + off
@@ -146,31 +167,20 @@ function Routes.group(blocked, units, x, z)
             table.insert(track, nextCell)
             i = nextCell
         end
+        -- Give each unit a separate approach, before it enters the destination area.
+        local ax, az = R.coords(i)
         local path = {}
-        -- Branch into neighboring slots on approach instead of stacking on one point.
-        local idx = #track
-        while idx > 0 and claimed[track[idx]] do
-            local center = track[idx]
-            local alternative = nil
-            for k = 1, 4 do
-                local j = center + offsets[k]
-                if distance[j] and not claimed[j] and math.abs((j - 1) % N - (center - 1) % N) <= 1 then
-                    alternative = j
-                    break
-                end
+        if distance[i] then
+            path = Routes.find(blocked, { x = ax, z = az }, targetX, targetZ)
+            for j = #track, 1, -1 do
+                table.insert(path, track[j])
             end
-            if alternative then
-                table.insert(path, alternative)
-                claimed[alternative] = true
-                break
+            if #path == 0 then
+                table.insert(path, slot)
             end
-            idx -= 1
-        end
-        if idx > 0 then
-            claimed[track[idx]] = true
-        end
-        for j = idx, 1, -1 do
-            table.insert(path, track[j])
+            if path[1] == slot then
+                path.x, path.z = targetX, targetZ
+            end
         end
         paths[u.id] = path
     end
@@ -178,7 +188,7 @@ function Routes.group(blocked, units, x, z)
 end
 
 -- Stop next to a building/resource, or at the nearest reachable point for an order into water.
-function Routes.find(blocked, u, x, z, object)
+function Routes.find(blocked, u, x, z, object, busy)
     local start = R.cell(u.x, u.z)
     local gx, gz = R.coords(if object then R.cell(x, z) else nearest(blocked, x, z))
     local w, d = 0, 0
@@ -194,7 +204,8 @@ function Routes.find(blocked, u, x, z, object)
     local best, remaining = start, math.huge
     push(queue, start, 0, 0)
     local count = 0
-    while #queue > 0 and count < 10000 do
+    local fallback, deadline = nil, 10000
+    while #queue > 0 and count < deadline do
         local i, g = pop(queue)
         if score[i] ~= g then
             continue
@@ -206,8 +217,15 @@ function Routes.find(blocked, u, x, z, object)
             best, remaining = i, h
         end
         if math.abs(a - gx) <= w / 2 + 4 and math.abs(b - gz) <= d / 2 + 4 then
-            best, remaining = i, 0
-            break
+            if not busy or not busy[i] then
+                best, remaining = i, 0
+                break
+            end
+            -- Prefer a free approach for group work without searching the
+            -- entire map when all sides of a tree are already occupied.
+            if not fallback then
+                fallback, deadline = i, math.min(count + 32, deadline)
+            end
         end
         local col = (i - 1) % N
         for k, off in offsets do
@@ -230,14 +248,68 @@ function Routes.find(blocked, u, x, z, object)
             end
         end
     end
+    if remaining > 0 and fallback then
+        best, remaining = fallback, 0
+    end
     if remaining > 0 and object then
         return nil
     end
     local path = {}
+    local endpoint = best
     while best ~= start do
         table.insert(path, best)
         best = prev[best]
     end
+    if not object and endpoint == R.cell(x, z) and not blocked[endpoint] then
+        path.x, path.z = x, z
+        if #path == 0 then
+            path[1] = endpoint
+        end
+    end
     return path
+end
+
+-- Traverse every crossed cell of a segment, including both sides of exact
+-- corner crossings. This permits straight walks without clipping through walls.
+function Routes.clear(blocked, x, z, tx, tz)
+    local i, last = R.cell(x, z), R.cell(tx, tz)
+    if blocked[last] then
+        return false
+    end
+    if i == last then
+        return true
+    end
+    local dx, dz = tx - x, tz - z
+    local ax, az = math.sign(dx), math.sign(dz)
+    local cx, cz = R.coords(i)
+    local nextX = if ax == 0 then math.huge else (cx + 4 * ax - x) / dx
+    local nextZ = if az == 0 then math.huge else (cz + 4 * az - z) / dz
+    local stepX, stepZ = 8 / math.abs(dx), 8 / math.abs(dz)
+    local left = math.abs((i - 1) % N - (last - 1) % N)
+    local down = math.abs(math.floor((i - 1) / N) - math.floor((last - 1) / N))
+    while left + down > 0 do
+        if down == 0 or (left > 0 and nextX < nextZ - 1e-7) then
+            i += ax
+            left -= 1
+            nextX += stepX
+        elseif left == 0 or nextZ < nextX - 1e-7 then
+            i += az * N
+            down -= 1
+            nextZ += stepZ
+        else
+            if blocked[i + ax] or blocked[i + az * N] then
+                return false
+            end
+            i += ax + az * N
+            left -= 1
+            down -= 1
+            nextX += stepX
+            nextZ += stepZ
+        end
+        if blocked[i] then
+            return false
+        end
+    end
+    return true
 end
 return Routes

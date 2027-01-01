@@ -5,6 +5,9 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
 local player = Players.LocalPlayer
+local rules = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Rules"))
+local pendingPan: {[InputObject]: Vector2} = {}
+local rightDistance = Vector2.zero
 
 local target = Vector3.zero
 local focus = Vector3.zero
@@ -56,7 +59,7 @@ local function pan(delta: Vector2)
     local viewportHeight = if cam then math.max(cam.ViewportSize.Y, 1) else 720
     local scale = (2 * height * math.sqrt(1 + config.CameraTiltOffset^2)
         * math.tan(math.rad(config.CameraFov * 0.5))) / viewportHeight
-    target = clampTarget(target + Vector3.new(-delta.X * scale, 0, -delta.Y * scale / 0.88))
+    target = clampTarget(target + Vector3.new(-delta.X * scale, 0, -delta.Y * scale * math.sqrt(1 + config.CameraTiltOffset^2)))
 end
 
 local function touchPoint(input: InputObject): Vector2
@@ -66,6 +69,7 @@ end
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        rightDistance = Vector2.zero
         rightDrag = true
     elseif input.UserInputType == Enum.UserInputType.MouseButton3 then
         middleDrag = true
@@ -82,7 +86,9 @@ end)
 
 UserInputService.InputChanged:Connect(function(input, processed)
     if input.UserInputType == Enum.UserInputType.MouseMovement and (rightDrag or middleDrag) then
-        pan(Vector2.new(input.Delta.X, input.Delta.Y))
+        local delta = Vector2.new(input.Delta.X, input.Delta.Y)
+        rightDistance += delta
+        if middleDrag or rightDistance.Magnitude > 6 then pan(delta) end
     elseif not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
         zoom(math.exp(-input.Position.Z * 0.15))
     end
@@ -91,15 +97,8 @@ end)
 UserInputService.TouchStarted:Connect(function(input, processed)
     -- Do not pan while operating the HUD or dragging the minimap.
     if touchPositions[input] ~= nil then return end
-    if processed then
-        if input.Position.Y < 100 then return end
-        local gui = player:FindFirstChildOfClass("PlayerGui")
-        if gui then
-            for _, item in gui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y) do
-                if item.Active then return end
-            end
-        end
-    end
+    if processed then return end
+    if #touchOrder==0 then pendingPan[input]=touchPoint(input) else table.clear(pendingPan) end
     touchPositions[input] = touchPoint(input)
     table.insert(touchOrder, input)
 end)
@@ -109,6 +108,9 @@ UserInputService.TouchMoved:Connect(function(input)
     if old == nil then return end
     local current = touchPoint(input)
     if #touchOrder == 1 then
+        local origin=pendingPan[input]
+        if origin and (current-origin).Magnitude<=rules.dragThreshold then return end
+        pendingPan[input]=nil
         pan(current - old)
     elseif #touchOrder >= 2 then
         local a, b = touchOrder[1], touchOrder[2]
@@ -130,12 +132,14 @@ UserInputService.TouchMoved:Connect(function(input)
 end)
 
 UserInputService.TouchEnded:Connect(function(input)
+    pendingPan[input]=nil
     touchPositions[input] = nil
     local index = table.find(touchOrder, input)
     if index then table.remove(touchOrder, index) end
 end)
 UserInputService.WindowFocusReleased:Connect(function()
     rightDrag, middleDrag = false, false
+    table.clear(pendingPan)
     table.clear(touchPositions)
     table.clear(touchOrder)
 end)

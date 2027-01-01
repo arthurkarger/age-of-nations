@@ -129,7 +129,126 @@ local function tower(m, rus, slate, flag)
     A.post(m, "Mast", 0, y + 7.5, 0, 0.28, 10, beam)
     local cloth = block(m, "Standard", 3.05, y + 10.3, 0, 6.1, 3.82, 0.1, R.colors[flag[1]], M.Fabric)
     Banner.hoist(cloth, flag)
+    A.round(m, "Mast cap", 0, y + 12.66, 0, 0.78, 0.88, 0.78, gilt, M.Metal)
 end
+-- Raised dormers and projecting balconies keep their silhouettes at an RTS zoom.
+local function dormer(m, x, y, z, rus, slate)
+    local wall = if rus then "AF794E" else "DABC89"
+    block(m, "Dormer", x, y, z, 3.55, 2.73, 2.78, wall, M.WoodPlanks)
+    block(m, "Attic", x, y, z + 1.41, 2.47, 1.79, 0.2, "344750", M.Glass)
+    block(m, "Crossbar", x, y, z + 1.54, 0.18, 1.92, 0.14, "E5CF95")
+    block(m, "Sill", x, y - 1, z + 1.49, 3.36, 0.25, 0.53, beam)
+    for _, sign in { -1, 1 } do
+        block(
+            m,
+            "Dormer cap",
+            x + sign * 1.04,
+            y + 1.88,
+            z,
+            2.6,
+            0.42,
+            3.62,
+            slate,
+            if rus then M.RoofShingles else M.ClayRoofTiles,
+            T(0, 0, -sign * 0.58)
+        )
+        block(
+            m,
+            "Pediment",
+            x + sign * 0.84,
+            y + 1.74,
+            z,
+            2.75,
+            1.23,
+            1.69,
+            wall,
+            M.Wood,
+            T(0, -sign * math.pi / 2, 0),
+            "wedge"
+        )
+    end
+end
+
+local function cask(m, x, z)
+    A.post(m, "Staves", x, 2.11, z, 1.92, 2.48, "935E35", M.WoodPlanks)
+    A.post(m, "Lid", x, 3.39, z, 1.78, 0.1, "BF9255", M.WoodPlanks)
+    for _, y in { 1.33, 2.95 } do
+        A.post(m, "Iron band", x, y, z, 1.99, 0.21, "4F4940", M.Metal)
+    end
+end
+local function cart(m, x, z)
+    block(m, "Cart bed", x, 2.32, z, 4.8, 0.45, 2.4, oak, M.WoodPlanks)
+    for _, s in { -1, 1 } do
+        block(m, "Cart rail", x, 2.99, z + s * 1.14, 4.8, 1.04, 0.23, oak, M.WoodPlanks)
+        block(m, "Shaft", x + 3.15, 1.79, z + s * 0.77, 3.32, 0.23, 0.21, beam, M.Wood, T(0, 0, -0.32))
+        block(
+            m,
+            "Wheel",
+            x - 0.49,
+            1.97,
+            z + s * 1.46,
+            0.29,
+            2.34,
+            2.34,
+            beam,
+            M.Wood,
+            T(0, math.pi / 2, 0),
+            Enum.PartType.Cylinder
+        )
+        block(
+            m,
+            "Axle",
+            x - 0.49,
+            1.97,
+            z + s * 1.66,
+            0.34,
+            0.64,
+            0.64,
+            "B68B57",
+            M.Wood,
+            T(0, math.pi / 2, 0),
+            Enum.PartType.Cylinder
+        )
+        A.round(m, "Sack", x + s * 0.96, 3.28, z, 2.23, 2.06, 1.99, "CFB887", M.Fabric)
+    end
+end
+local function market(m, rus, slate, flag)
+    local accent = R.colors[flag[1]]
+    for _, s in { -1, 1 } do
+        local center = 9.15 * s
+        dormer(m, center, if rus then 14.73 else 13.82, 3.72, rus, slate)
+        block(m, "Balustrade", center, 4.31, 7.21, 5.4, 0.51, 1.59, beam)
+        for j = -2, 2 do
+            block(m, "Baluster", center + j * 1.15, 5.23, 7.91, 0.27, 1.53, 0.24, oak)
+        end
+        block(m, "Rail", center, 6.06, 7.91, 5.32, 0.23, 0.31, oak)
+        block(m, "Corner light", s * 3.7, 5.68, 10.25, 0.78, 1.16, 0.81, "FFD088", M.Neon)
+        block(m, "Iron hood", s * 3.7, 6.36, 10.25, 1, 0.22, 1, beam, M.Metal)
+    end
+    cart(m, -10.6, 9.44)
+    cask(m, 7, 9.85)
+    cask(m, 9.23, 9.52)
+    block(m, "Counter", 12, 1.76, 9.21, 3.6, 1.81, 2.4, oak, M.WoodPlanks)
+    for i = 1, 7 do
+        block(
+            m,
+            "Awning",
+            6 + i * 1.05,
+            4.72,
+            9.54,
+            1.06,
+            0.2,
+            3.48,
+            if i % 2 == 1 then accent else "EDDCB5",
+            M.Fabric,
+            T(0.21, 0, 0)
+        )
+    end
+    for _, x in { 6.8, 13.5 } do
+        block(m, "Rod", x, 2.45, 10.94, 0.2, 4.3, 0.23, beam)
+    end
+end
+
 local function crops(m, rus, slate)
     block(m, "Furrows", 0, 0.14, 0, 31, 0.4, 23, "705339", M.Ground)
     for j = 1, 11 do
@@ -147,6 +266,22 @@ local function crops(m, rus, slate)
         for j = 1, 2 do
             block(m, "Rail", 0, 0.86 * j, 10.8 * s, 29, 0.29, 0.25, oak)
         end
+    end
+    for _, z in { -8.8, 8.8 } do
+        A.block(
+            m,
+            "Bale",
+            11,
+            1.53,
+            z,
+            3.45,
+            2.55,
+            2.55,
+            "E6B961",
+            M.Grass,
+            T(0, 0.24, 0),
+            Enum.PartType.Cylinder
+        )
     end
     room(m, -9, 0.4, -5.5, 9, 5, 8, rus, slate, false, true)
     for i = 1, 3 do
@@ -171,9 +306,15 @@ function B.make(b)
             end
             chimney(m, -9, 17, -3)
             tower(m, rus, slate, b.flag)
+            market(m, rus, slate, b.flag)
         elseif b.kind == "home" then
             room(m, 0, 0.85, -1, 12.6, 6.7, 10, rus, slate, true)
             chimney(m, 3.7, 13.4, -3)
+            dormer(m, -1.8, if rus then 9.92 else 9.32, 2, rus, slate)
+            block(m, "Shrub box", 4.05, 1.32, 5.29, 3.75, 0.93, 1.31, oak, M.WoodPlanks)
+            for i = 1, 4 do
+                A.round(m, "Hedge", 1.9 + i * 0.85, 2.15, 5.2, 1.33, 1.42, 1.24, "647139", M.LeafyGrass)
+            end
             A.post(m, "Cask", -4.4, 2, 5.4, 2, 2.4, oak, M.WoodPlanks)
             A.post(m, "Hoop", -4.4, 2.6, 5.4, 2.06, 0.24, "49463F", M.Metal)
         else
@@ -194,6 +335,8 @@ function B.make(b)
                     Enum.PartType.Cylinder
                 )
             end
+            cask(m, 7.45, 3.71)
+            cask(m, 9.39, 4.72)
             for i = 0, 2 do
                 local x = -7 + 3.7 * i
                 block(m, "Crate", x, 2.38, 1, 3.4, 3.2, 3.1, "9D754F", M.WoodPlanks)

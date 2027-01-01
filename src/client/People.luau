@@ -36,7 +36,7 @@ function P.make(u)
     mesh.MeshType = Enum.MeshType.Head
     mesh.Scale = V(1.22, 1.22, 1.22)
     mesh.Parent = head
-    local r = { model = model, parts = {}, tools = {} }
+    local r = { model = model, parts = {}, tools = {}, blend = 0, phase = u.id }
     r.body = motor(root, torso, "RootJoint", F(0, 3, 0))
     r.neck = motor(torso, head, "Neck", F(0, 4, 0))
     local function wear(p, n, x, y, z, w, h, d, c, mat, cf, shape)
@@ -94,11 +94,16 @@ function P.make(u)
     else
         r.handle = wear(model["Right Arm"], "Handle", 1.5, 2.4, -1.04, 0.18, 0.18, 2.58, "86613B", M.Wood)
         for job, values in
-            { tree = { 0.42, 1, 0.6 }, rock = { 0.21, 1.6, 0.25 }, build = { 0.51, 0.89, 0.48 }, farm = {
-                0.98,
-                0.63,
-                0.15,
-            } }
+            {
+                tree = { 0.42, 1, 0.6 },
+                rock = { 0.21, 1.6, 0.25 },
+                build = { 0.51, 0.89, 0.48 },
+                farm = {
+                    0.98,
+                    0.63,
+                    0.15,
+                },
+            }
         do
             local w, h, d = table.unpack(values)
             local tool = wear(model["Right Arm"], job, 1.5, 2.46, -2.12, w, h, d, "A7A59C", M.Metal)
@@ -106,29 +111,43 @@ function P.make(u)
             r.tools[job] = tool
         end
     end
+    if scout then
+        wear(torso, "Mantle", 0, 3.58, 0.59, 2.32, 0.82, 0.24, tint, M.Fabric)
+        wear(head, "Cockade", -0.55, 5.42, -0.13, 0.31, 1.16, 0.32, "EDCA75", M.Fabric, T(0, 0, 0.37))
+        wear(torso, "Compass", 0.53, 3.47, -0.65, 0.34, 0.34, 0.15, brass, M.Metal)
+    else
+        wear(torso, "Apron", 0, 2.94, -0.55, 1.24, 1.18, 0.1, if rus then "805539" else "956E4E", M.Leather)
+        wear(torso, "Pocket", -0.14, 2.84, -0.62, 0.72, 0.42, 0.07, "63402D", M.Leather)
+    end
+    model:ScaleTo(1.25)
+    for _, pair in r.parts do
+        pair[2] = pair[1].C0
+    end
+    r.body[2] = r.body[1].C0
+    r.neck[2] = r.neck[1].C0
     local humanoid = Instance.new("Humanoid")
     humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
     humanoid.EvaluateStateMachine = false
     humanoid.Parent = model
     r.dust = A.puff(root, "D9BC8C", 0)
-    -- PrimaryPart's pivot is the root, three studs above the soles.
+
     return r
 end
-function P.animate(r, u, t, point, yaw)
-    local swing = math.sin(t * 10 + u.id)
-    local moving = u.action == "walk"
-    local working = r.tools[u.action] ~= nil
-    local walk = if moving then swing * 0.65 else 0
+function P.animate(r, u, t, point, yaw, action)
+    action = action or u.action
+    local working = r.tools[action] ~= nil
+    local walk = math.sin(r.phase) * r.blend * 0.68
+    local sway = math.cos(r.phase) * r.blend
     local strike = if working then 0.5 + 0.5 * math.sin(6 * t) else 0
-    local bounce = if moving then math.abs(walk) * 0.28 else 0
-    if r.last ~= u.action then
+    local bounce = 0.19 * r.blend * math.sin(r.phase) ^ 2
+    if r.last ~= action then
         for job, tool in r.tools do
-            tool.Transparency = if job == u.action then 0 else 1
+            tool.Transparency = if job == action then 0 else 1
         end
         if r.handle then
             r.handle.Transparency = if working then 0 else 1
         end
-        r.last = u.action
+        r.last = action
     end
     if u.kind == "worker" then
         r.bag.Transparency = if (u.load or 0) > 0 then 0 else 1
@@ -137,12 +156,12 @@ function P.animate(r, u, t, point, yaw)
         r.dust:Emit(3)
     end
     r.low = strike < 0.12
-    pose(r.body, T(if working then -0.38 * (1 - strike) else -0.09 * math.abs(walk), 0, 0))
+    pose(r.body, T(if working then -0.38 * (1 - strike) else -0.11 * r.blend, -walk * 0.14, sway * 0.042))
     pose(r.parts.LeftLeg, T(walk, 0, 0))
     pose(r.parts.RightLeg, T(-walk, 0, 0))
     pose(r.parts.LeftArm, T(if working then 0.58 + strike else -walk, 0, 0))
     pose(r.parts.RightArm, T(if working then 1.95 * strike else walk, 0, 0))
     pose(r.neck, T(math.sin(t * 2 + u.id) * 0.04, 0, 0))
-    r.model:PivotTo(F(point + V(0, 3 + bounce, 0)) * T(0, yaw, 0))
+    r.model:PivotTo(F(point + V(0, 3.75 + bounce, 0)) * T(0, yaw, 0))
 end
 return P

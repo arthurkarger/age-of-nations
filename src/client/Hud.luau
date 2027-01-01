@@ -24,32 +24,35 @@ end
 local function position(object, x, y)
     object.Position = UDim2.fromOffset(x, y)
 end
-local bar = W.panel(gameUI, 0, 0, 480, 45)
+local bar = W.panel(gameUI, 0, 0, 376, 36)
 local stats = {}
 for i, key in { "cash", "stock", "food", "population" } do
-    local x = 12 + (i - 1) * 98
-    W.icon(bar, x, 11, key)
-    stats[key] = W.label(bar, x + 27, 4, 65, 36, "0", 16, "EFE4C9", true, true)
+    local x = 8 + (i - 1) * 78
+    local icon = W.frame(bar, x, 9, 22, 22)
+    Instance.new("UIScale", icon).Scale = 0.85
+    W.icon(icon, 0, 0, key)
+    stats[key] = W.label(bar, x + 23, 1, 52, 34, "0", 14, "F3E9D1", true, true)
+    if i < 4 then
+        W.frame(bar, x + 71, 9, 1, 18, "47515A")
+    end
 end
-W.frame(bar, 391, 9, 1, 26, "917346")
-local year = W.label(bar, 396, 2, 79, 41, "1800", 26, "E5C07D", "title")
-local rail = W.frame(gameUI, 0, 0, 180, 100)
-local nation = W.button(rail, 0, 0, 174, 44, "", command("capital"))
-local flagHolder = W.frame(nation, 8, 10, 40, 25)
-local nationName = W.label(nation, 56, 2, 112, 40, "", 15, "F3DFB4", true, true)
-local known = W.button(rail, 0, 51, 174, 41, "Nações", command("contacts"))
-local shortcuts = W.frame(gameUI, 0, 0, 143, 100)
-W.button(shortcuts, 0, 0, 143, 42, "Explorador", command("scout"))
-W.button(shortcuts, 0, 49, 143, 42, "Trabalhadores", command("workers"))
-local mapPanel = W.panel(gameUI, 0, 0, 164, 164)
-local map = W.button(mapPanel, 5, 5, 154, 154, "", function(input)
-    local abs, size = mapPanel.AbsolutePosition, mapPanel.AbsoluteSize
+W.frame(bar, 312, 7, 1, 22, "90764F")
+local year = W.label(bar, 313, 1, 62, 34, "1800", 22, "ECCA87", "title")
+local rail = W.panel(gameUI, 0, 0, 212, 40)
+local nation = W.button(rail, 0, 0, 123, 40, "", command("capital"))
+local flagHolder = W.frame(nation, 8, 10, 32, 20)
+local nationName = W.label(nation, 47, 2, 70, 36, "", 14, "F3DFB4", true, true)
+local known = W.button(rail, 124, 0, 88, 40, "Nações", command("contacts"))
+known.TextSize = 13
+nation.BackgroundTransparency = 1
+known.BackgroundTransparency = 0.72
+local mapPanel = W.panel(gameUI, 0, 0, 116, 116)
+local map
+map = W.button(mapPanel, 4, 4, 108, 108, "", function(input)
+    local abs, size = map.AbsolutePosition, map.AbsoluteSize
     local x = (input.Position.X - abs.X) / size.X
     local y = (input.Position.Y - abs.Y) / size.Y
-    call(
-        "map",
-        Vector2.new(math.clamp((x * 164 - 5) / 154, 0.01, 0.99), math.clamp((y * 164 - 5) / 154, 0.01, 0.99))
-    )
+    call("map", Vector2.new(math.clamp(x, 0.003, 0.997), math.clamp(y, 0.003, 0.997)))
 end)
 map.BackgroundColor3 = Color3.fromHex("07111B")
 map.AutoButtonColor = false
@@ -75,21 +78,31 @@ function H.eye(camera)
     local h = math.max(0.028, camera.CFrame.Position.Y * 1.25 / (2 * R.half))
     eye.Size = UDim2.fromScale(h * size.X / math.max(1, size.Y), h)
 end
-local tray = W.panel(gameUI, 0, 0, 538, 112)
-local title = W.label(tray, 13, 6, 342, 26, "", 21, "E5C07D", "title", true)
-local hint = W.label(tray, 13, 32, 400, 22, "", 14, "D4DDD8", false, true)
-local actions = W.frame(tray, 10, 60, 514, 43)
-local clear = W.button(tray, 418, 7, 108, 36, "Limpar", command("clear"))
-local picker = W.panel(gameUI, 0, 0, 536, 196)
+local tray = W.panel(gameUI, 0, 0, 396, 62)
+tray.Visible = false
+local badge = W.frame(tray, 7, 7, 48, 48, "0D1922")
+W.stroke(badge, "9B8151")
+local title = W.label(tray, 65, 5, 143, 27, "", 19, "EFD299", "title", true)
+local hint = W.label(tray, 65, 31, 143, 23, "", 13, "D2DEDD", false, true)
+local actions = W.frame(tray, 209, 10, 139, 42)
+local clear = W.button(tray, 355, 10, 34, 42, "×", command("clear"))
+clear.TextSize = 21
+local picker = W.panel(gameUI, 0, 0, 396, 150)
 picker.Visible = false
-W.label(picker, 12, 5, 306, 30, "Construir", 22, "E7C27E", "title", true)
-W.button(picker, 418, 6, 108, 32, "Voltar", command("clear"))
+W.label(picker, 10, 1, 225, 31, "Construir", 21, "E7C27E", "title", true)
+W.button(picker, 307, 4, 82, 31, "Voltar", command("clear"))
 local entries = {}
 for j, kind in { "home", "farm", "depot" } do
     local name = R.houses[kind]
-    local btn = W.button(picker, 10 + (j - 1) * 175, 46, 166, 140, "", command("place", kind))
-    W.label(btn, 2, 2, 162, 25, name.label, 14, "EBD5A9", true)
-    W.label(btn, 2, 110, 162, 22, name.cash .. " $   /   " .. name.stock .. " rec.", 13, "DDD2B9")
+    local btn = W.button(picker, 8 + (j - 1) * 129, 40, 122, 102, "", command("place", kind))
+    W.label(btn, 2, 1, 118, 20, name.label, 12, "EBD5A9", true)
+    for k, key in { "cash", "stock" } do
+        local x = 8 + (k - 1) * 55
+        local coin = W.frame(btn, x, 82, 22, 22)
+        Instance.new("UIScale", coin).Scale = 0.72
+        W.icon(coin, 0, 0, key)
+        W.label(btn, x + 17, 78, 35, 22, tostring(name[key]), 13, "EFE1BB", true)
+    end
     entries[kind] = btn
 end
 local contacts = W.panel(gameUI, 0, 0, 496, 420)
@@ -133,10 +146,11 @@ local function contactsPanel(packet)
     end
 end
 
-local toast = W.panel(root, 0, 0, 390, 54)
+local toast = W.panel(root, 0, 0, 370, 40)
+toast.Active = false
 toast.ZIndex = 20
 toast.Visible = false
-local message = W.label(toast, 8, 0, 374, 54, "", 15, "F8DEAB", true)
+local message = W.label(toast, 8, 0, 354, 40, "", 13, "F8DEAB", true)
 message.TextWrapped = true
 local expiry = 0
 function H.note(text)
@@ -160,7 +174,7 @@ local function layout()
     portrait = s.Y > s.X
     local factor = if portrait
         then math.min(s.X / 430, s.Y / 650, 1.2)
-        else math.min(s.X / 740, s.Y / 355, 1.22)
+        else math.min(s.X / 650, s.Y / 322, 1.12)
     local w, h = s.X / factor, s.Y / factor
     scale.Scale = factor
     root.Size = UDim2.fromOffset(w, h)
@@ -171,18 +185,17 @@ local function layout()
     local trayScale = tray:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", tray)
     local pickerScale = picker:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", picker)
     local listScale = contacts:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", contacts)
-    barScale.Scale = math.min(1, (w - 16) / 480)
-    trayScale.Scale = math.min(1, (w - 16) / 538)
-    pickerScale.Scale = math.min(1, (w - 16) / 536)
+    barScale.Scale = math.min(1, (w - 16) / 376)
+    trayScale.Scale = math.min(1, (w - 16) / 396)
+    pickerScale.Scale = math.min(1, (w - 16) / 396)
     listScale.Scale = math.min(1, (w - 24) / 496, (h - 30) / 420)
     position(bar, 9, 8)
-    position(rail, w - 184, if portrait then 62 else 8)
-    position(shortcuts, 10, if portrait then 62 else 61)
-    position(tray, 9, h - 112 * trayScale.Scale - 10)
-    position(picker, 9, h - 196 * pickerScale.Scale - 10)
-    position(mapPanel, w - 174, if portrait then h - 290 else h - 174)
+    position(rail, w - 221, if portrait then 51 else 8)
+    position(tray, 9, h - 62 * trayScale.Scale - 9)
+    position(picker, 9, h - 150 * pickerScale.Scale - 9)
+    position(mapPanel, w - 125, if portrait then h - 284 else h - 125)
     position(contacts, (w - 496 * listScale.Scale) / 2, (h - 420 * listScale.Scale) / 2)
-    position(toast, (w - 390) / 2, if portrait then 170 else 60)
+    position(toast, (w - 370) / 2, if portrait then 102 else 54)
 end
 function H.init(handler, send)
     call = handler
@@ -211,9 +224,9 @@ function H.state(s, land)
         nationName.Text = s.nation.name
         for kind, btn in entries do
             local m = Art.make({ kind = kind, flag = s.nation.flag, culture = s.nation.culture })
-            W.view(btn, 0, 24, 166, 85, m, if kind == "farm" then 37 else 29, if kind == "farm" then 2 else 5)
+            W.view(btn, 0, 18, 122, 62, m, if kind == "farm" then 37 else 29, if kind == "farm" then 2 else 5)
         end
-        H.note("Nação fundada! Selecione trabalhadores e toque em uma árvore.")
+        H.note("Toque em uma unidade. Dois toques selecionam todas do mesmo tipo.")
     end
     for key, label in stats do
         label.Text = tostring(s[key])
@@ -238,7 +251,7 @@ function H.state(s, land)
             p.BackgroundColor3 =
                 Color3.fromHex(if o.owner == s.nation.id then "FFE0A1" else R.colors[o.color or o.flag[1]])
             p.Rotation = if o.kind == "hall" then 45 else 0
-            local width = if o.kind == "hall" then 7 elseif o.kind == "scout" then 5 else 3
+            local width = if o.kind == "hall" then 5 elseif o.kind == "scout" then 3 else 2
             p.Size = UDim2.fromOffset(width, width)
         end
     end
@@ -255,29 +268,61 @@ function H.state(s, land)
     local summary = "|" .. table.concat(names, "|") .. "|"
     if lastContacts ~= summary then
         lastContacts = summary
-        known.Text = "Nações  (" .. #s.contacts .. ")"
+        known.Text = "Nações  " .. #s.contacts
         contactsPanel(s)
     end
 end
 local lastSet
 function H.commands(caption, info, buttons, mode)
     picker.Visible = mode == "pick"
-    tray.Visible = not picker.Visible
-    title.Text = caption
-    hint.Text = info
-    clear.Visible = mode ~= "empty"
-    local signature = mode
-    for _, btn in buttons do
-        signature ..= "/" .. btn[1]
-    end
-    if signature == lastSet then
+    tray.Visible = mode ~= "empty" and not picker.Visible
+    if not tray.Visible then
         return
     end
-    lastSet = signature
+    title.Text = caption
+    hint.Text = info
+    if lastSet == mode then
+        return
+    end
+    lastSet = mode
     actions:ClearAllChildren()
-    local span = math.floor(524 / math.max(#buttons, 1))
+    local units = mode == "worker" or mode == "scout"
+    local training = mode == "hall"
+    local start = if units then 190 elseif training then 152 else 195
+    local width = 348 - start
+    badge.Visible = units
+    if units then
+        W.portrait(badge, mode)
+    end
+    position(actions, start, 10)
+    local x = if units then 63 else 11
+    local right = if #buttons == 0 then 345 else start - 6
+    position(title, x, 3)
+    title.Size = UDim2.fromOffset(right - x, 26)
+    title.TextSize = if training or units then 17 else 19
+    position(hint, x, 26)
+    hint.Size = UDim2.fromOffset(right - x, 33)
+    hint.TextSize = if units then 12 else 11
+    hint.TextWrapped = true
+    local span = math.floor((width + 6) / math.max(#buttons, 1))
     for i, b in buttons do
-        W.button(actions, (i - 1) * span, 0, span - 9, 42, b[1], command(b[2], b[3]), b[4])
+        local btn = W.button(
+            actions,
+            (i - 1) * span,
+            0,
+            span - 6,
+            42,
+            if training then "" else b[1],
+            command(b[2], b[3]),
+            b[4]
+        )
+        btn.TextSize = 12
+        if training then
+            local job = R.jobs[b[3]]
+            local col = if b[4] then "16212A" else "FCE6BB"
+            W.label(btn, 1, 2, span - 8, 19, job.label, 12, col, true)
+            W.label(btn, 1, 20, span - 8, 20, job.cash .. " / " .. job.food, 12, col)
+        end
     end
 end
 return H

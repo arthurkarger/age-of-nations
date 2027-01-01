@@ -17,7 +17,7 @@ local Sim = require(script.Parent.Simulation)
 local sim = Sim.new(Random.new())
 local event = Instance.new("RemoteEvent")
 event.Name = "Orders"
-local busy, limit = {}, {}
+local busy, limit, pending = {}, {}, {}
 local function index(a, v)
     return type(v) == "number" and v % 1 == 0 and v >= 1 and v <= #a
 end
@@ -64,12 +64,16 @@ event.OnServerEvent:Connect(function(p, o)
     local n = sim.players[p.UserId]
     local now = os.clock()
     if (limit[p] or 0) > now then
-        if not n then
+        if n and (o.op == "move" or o.op == "stop") then
+            -- Keep the most recent correction instead of ignoring a quick second tap.
+            pending[p] = o
+        elseif not n then
             event:FireClient(p, "note", "Aguarde um instante e tente novamente.")
         end
         return
     end
-    limit[p] = now + (if not n then 1 elseif o.op == "move" then 0.22 else 0.1)
+    pending[p] = nil
+    limit[p] = now + (if not n then 1 else 0.095)
     local err
     if not n and o.op == "found" then
         busy[p] = true
@@ -86,7 +90,7 @@ event.OnServerEvent:Connect(function(p, o)
     end
 end)
 Players.PlayerRemoving:Connect(function(p)
-    busy[p], limit[p] = nil, nil
+    busy[p], limit[p], pending[p] = nil, nil, nil
     sim:remove(p.UserId)
 end)
 local elapsed, frames = 0, 0
@@ -94,13 +98,39 @@ RunService.Heartbeat:Connect(function(dt)
     elapsed += math.min(dt, 0.35)
     while elapsed >= 0.1 do
         elapsed -= 0.1
+        local now = os.clock()
+        for player, order in pending do
+            if now >= (limit[player] or 0) then
+                pending[player] = nil
+                local n = sim.players[player.UserId]
+                if n then
+                    limit[player] = now + 0.095
+                    local err = sim:order(n, order)
+                    if err then
+                        event:FireClient(player, "note", err)
+                    end
+                end
+            end
+        end
         sim:step(0.1)
         frames += 1
-        if frames % 2 == 0 then
-            for _, p in Players:GetPlayers() do
-                local n = sim.players[p.UserId]
-                if n then
-                    event:FireClient(p, "state", sim:snapshot(n))
+        for _, p in Players:GetPlayers() do
+            local n = sim.players[p.UserId]
+            if not n then
+                continue
+            end
+            if frames % 2 == 0 then
+                event:FireClient(p, "state", sim:snapshot(n))
+            else
+                -- Small intermediate updates only for this player's moving units.
+                local units = {}
+                for _, u in n.units do
+                    if u.action == "walk" then
+                        table.insert(units, { u.id, u.x, u.z, u.yaw })
+                    end
+                end
+                if #units > 0 then
+                    event:FireClient(p, "motion", { time = sim.time, units = units })
                 end
             end
         end

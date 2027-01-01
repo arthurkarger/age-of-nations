@@ -55,6 +55,7 @@ function V.snapshot(sim, n)
     end
     n.view = seen
     local packet = {
+        time = sim.time,
         terrain = terrain,
         lit = lit,
         dim = dim,
@@ -89,39 +90,33 @@ function V.snapshot(sim, n)
         local publicOwner = if own or n.contacts[id] then id else 0
         for _, u in p.units do
             if own or seen[R.tile(u.x, u.z)] then
-                table.insert(
-                    packet.units,
-                    {
-                        id = u.id,
-                        owner = publicOwner,
-                        kind = u.kind,
-                        x = u.x,
-                        z = u.z,
-                        color = p.flag[1],
-                        culture = p.culture,
-                        action = u.action,
-                        yaw = u.yaw,
-                        load = if own then u.load else nil,
-                    }
-                )
+                table.insert(packet.units, {
+                    id = u.id,
+                    owner = publicOwner,
+                    kind = u.kind,
+                    x = u.x,
+                    z = u.z,
+                    color = p.flag[1],
+                    culture = p.culture,
+                    action = u.action,
+                    yaw = u.yaw,
+                    load = if own then u.load else nil,
+                })
             end
         end
         for _, b in p.buildings do
             if own or seen[R.tile(b.x, b.z)] then
-                table.insert(
-                    packet.buildings,
-                    {
-                        id = b.id,
-                        owner = publicOwner,
-                        kind = b.kind,
-                        x = b.x,
-                        z = b.z,
-                        rot = b.rot,
-                        progress = math.floor(100 * b.progress),
-                        flag = p.flag,
-                        culture = p.culture,
-                    }
-                )
+                table.insert(packet.buildings, {
+                    id = b.id,
+                    owner = publicOwner,
+                    kind = b.kind,
+                    x = b.x,
+                    z = b.z,
+                    rot = b.rot,
+                    progress = math.floor(100 * b.progress),
+                    flag = p.flag,
+                    culture = p.culture,
+                })
             end
         end
         if not borderChanged then

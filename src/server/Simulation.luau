@@ -8,7 +8,15 @@ Sim.snapshot = Vision.snapshot
 
 function Sim.new(random)
     return setmetatable(
-        { map = Atlas.new(), random = random, players = {}, time = 0, serial = 0, revisions = {}, reserved = {} },
+        {
+            map = Atlas.new(),
+            random = random,
+            players = {},
+            time = 0,
+            serial = 0,
+            revisions = {},
+            reserved = {},
+        },
         Sim
     )
 end
@@ -101,7 +109,19 @@ local function stop(u)
     u.path, u.goal, u.job, u.target, u.resume = nil, nil, nil, nil, nil
 end
 local function walk(sim, u, job, x, z, target)
-    local path = Routes.find(sim.map.blocked, u, x, z, target)
+    local occupied
+    if target then
+        occupied = {}
+        for _, p in sim.players do
+            for _, other in p.units do
+                if other ~= u and other.target == target then
+                    local cell = other.path and other.path[1] or R.cell(other.x, other.z)
+                    occupied[cell] = true
+                end
+            end
+        end
+    end
+    local path = Routes.find(sim.map.blocked, u, x, z, target, occupied)
     if not path then
         stop(u)
         return false
@@ -224,21 +244,16 @@ function Sim:order(n, o)
             stop(u)
         end
     elseif o.op == "move" and number(o.x) and number(o.z) then
-        if #list >= 4 then
+        if #list == 1 then
+            stop(list[1])
+            walk(self, list[1], "move", o.x, o.z)
+        else
             local paths = Routes.group(self.map.blocked, list, o.x, o.z)
             for _, u in list do
+                local path = paths[u.id]
                 stop(u)
-                u.path, u.goal, u.job, u.action = paths[u.id], { o.x, o.z }, "move", "walk"
+                u.path, u.goal, u.job, u.action = path, { path.x or o.x, path.z or o.z }, "move", "walk"
             end
-            return nil
-        end
-        -- A square formation fans out at the destination.
-        local columns = math.ceil(math.sqrt(#list))
-        for j, u in list do
-            local x = o.x + ((j - 1) % columns - math.floor(columns / 2)) * 8
-            local z = o.z + (math.floor((j - 1) / columns) - math.floor((columns - 1) / 2)) * 8
-            stop(u)
-            walk(self, u, "move", math.clamp(x, 4 - R.half, R.half - 4), math.clamp(z, 4 - R.half, R.half - 4))
         end
     elseif o.op == "gather" and type(o.id) == "number" then
         local node = self.map.nodes[o.id]
@@ -328,15 +343,33 @@ end
 local function advance(sim, u, dt)
     local travel = R.jobs[u.kind].speed * dt
     while #u.path > 0 do
-        local i = u.path[#u.path]
-        if sim.map.blocked[i] then
+        local path = u.path
+        local i, x, z = path.waypoint, path.wx, path.wz
+        -- Commit to each straight segment until arrival. New construction
+        -- invalidates it immediately, while ordinary ticks reuse it.
+        if not i or path.revision ~= sim.serial then
+            i = nil
+            for j = math.max(1, #path - 9), #path do
+                local px, pz = R.coords(path[j])
+                if j == 1 and path.x then
+                    px, pz = path.x, path.z
+                end
+                if Routes.clear(sim.map.blocked, u.x, u.z, px, pz) then
+                    i, x, z = j, px, pz
+                    path.waypoint, path.wx, path.wz, path.revision = i, x, z, sim.serial
+                    break
+                end
+            end
+        end
+        if not i then
             walk(sim, u, u.job, u.goal[1], u.goal[2], u.target)
             return
         end
-        local x, z = R.coords(i)
         local dx, dz = x - u.x, z - u.z
         local d = math.sqrt(dx * dx + dz * dz)
-        u.yaw = math.atan2(-dx, -dz)
+        if d > 1e-6 then
+            u.yaw = math.atan2(-dx, -dz)
+        end
         if d > travel then
             u.x += travel * dx / d
             u.z += travel * dz / d
@@ -344,7 +377,10 @@ local function advance(sim, u, dt)
         end
         u.x, u.z = x, z
         travel -= d
-        table.remove(u.path)
+        path.waypoint = nil
+        for _ = #path, i, -1 do
+            table.remove(path)
+        end
     end
     u.path = nil
     if u.job == "move" then

@@ -1,11 +1,11 @@
 --!strict
 return table.freeze({
     Name = "Age of Nations",
-    Version = "0.1.0",
+    Version = "0.1.1",
     MapSize = 2048,
-    CameraHeight = 105,
+    CameraHeight = 88,
     MinCameraHeight = 30,
     MaxCameraHeight = 285,
-    CameraTiltOffset = 0.53,
+    CameraTiltOffset = 0.68,
     CameraFov = 55,
 })

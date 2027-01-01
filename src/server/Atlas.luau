@@ -20,10 +20,10 @@ local function ground(x, z)
     for _, p in A.seats do
         nearest = math.min(nearest, R.dist(x, z, p[1], p[2]))
     end
-    if nearest < 150 ^ 2 then
+    if nearest < 134 ^ 2 then
         return 0
     end
-    local k = math.clamp((math.sqrt(nearest) - 150) / 65, 0, 1)
+    local k = math.clamp((math.sqrt(nearest) - 134) / 57, 0, 1)
     local noise = math.noise(x / 80, z / 80, 0.31)
     local bank = math.abs(x - 96 * math.sin(z / 202) - 46 * math.sin(z / 94)) - 34 + noise * 13
     local ford = math.min(math.abs(z + 536), math.abs(z - 8), math.abs(z - 542))
@@ -40,7 +40,8 @@ local function ground(x, z)
             local a, b = (x - p[1]) / p[3], (z - p[2]) / p[4]
             rise = math.max(rise, (1 - math.sqrt(a * a + b * b)) * p[5])
         end
-        y = (rise * (1 + noise * 0.44) + math.noise(x / 134, z / 134, 1.7) * 5) * math.min(1, (bank - 19) / 28)
+        y = (rise * (1 + noise * 0.44) + math.noise(x / 117, z / 117, 1.7) * 7 + math.abs(noise) * 5)
+            * math.min(1, (bank - 19) / 28)
     end
     return math.clamp(math.round(y * k), -13, 46)
 end
@@ -96,6 +97,38 @@ function A.new()
                 { -36, -36 },
                 { -44, -52 },
                 { -68, -44 },
+                { -36, -20 },
+                { -44, -36 },
+                { -52, -44 },
+                { -60, -36 },
+                { -60, -28 },
+                { -76, -52 },
+                { -84, -44 },
+                { -84, -60 },
+                { -92, -68 },
+                { 36, -84 },
+                { 44, -76 },
+                { 52, -84 },
+                { 60, -76 },
+                { 68, -92 },
+                { 44, -92 },
+                { 84, 12 },
+                { 92, 20 },
+                { 84, 28 },
+                { 100, 28 },
+                { 100, 36 },
+                { 108, 12 },
+                { -92, 28 },
+                { -100, 36 },
+                { -92, 52 },
+                { -100, 52 },
+                { -108, 44 },
+                { 28, 60 },
+                { 44, 44 },
+                { 52, 68 },
+                { 60, 52 },
+                { 68, 60 },
+                { 76, 76 },
                 { 36, 52 },
                 { 44, 60 },
                 { 52, 52 },
@@ -126,7 +159,7 @@ function A.new()
         local chance = seed / 2147483647
         if not near and not map.blocked[i] and math.abs(z) > 25 and math.abs(math.abs(z) - 540) > 19 then
             local forest = math.noise(x / 116, z / 116, 0.67) + math.noise(x / 55, z / 55, 3) * 0.24
-            if (forest > 0.17 and chance < 0.36) or chance < 0.013 then
+            if (forest > 0.16 and chance < 0.41) or chance < 0.013 then
                 resource(i, "tree")
             elseif chance > 0.987 then
                 resource(i, "rock")

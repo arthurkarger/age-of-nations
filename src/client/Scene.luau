@@ -1,5 +1,6 @@
 local R = require(game.ReplicatedStorage.Shared.Rules)
 local Art = require(script.Parent.Art)
+local Motion = require(script.Parent.Motion)
 local People = require(script.Parent.People)
 local Architecture = require(script.Parent.Architecture)
 local Land = require(script.Parent.Landscape)
@@ -11,6 +12,27 @@ folder.Parent = workspace
 local guides = Instance.new("Folder")
 guides.Name = "Ordens"
 guides.Parent = workspace
+
+-- InputObject.Position and ScreenPointToRay share the same top-bar and cutout insets.
+-- The hit test uses visible roofs and crowns. Terrain-only picking remains available for placement.
+function S.target(point)
+    local ray = workspace.CurrentCamera:ScreenPointToRay(point.X, point.Y)
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2600)
+    if hit and hit.Instance ~= workspace.Terrain then
+        local model = hit.Instance:FindFirstAncestorOfClass("Model")
+        if model then
+            local b = model:GetAttribute("Building")
+            if b then
+                return "building", b
+            end
+            local r = model:GetAttribute("Resource")
+            if r then
+                return "resource", r
+            end
+        end
+    end
+    return nil, nil
+end
 
 local function removeMissing(entries, live)
     for id, v in entries do
@@ -24,21 +46,31 @@ local function removeMissing(entries, live)
     end
 end
 
+function S.motion(packet)
+    for _, p in packet.units do
+        local obj = S.units[p[1]]
+        if obj then
+            Motion.push(obj.track, packet.time, p[2], Land.height(p[2], p[3]), p[3], p[4], "walk")
+        end
+    end
+end
 function S.update(packet)
     local live = {}
     for _, u in packet.units do
         live[u.id] = true
         local obj = S.units[u.id]
-        local goal = V(u.x, Land.height(u.x, u.z), u.z)
+        local y = if obj and obj.u.x == u.x and obj.u.z == u.z then obj.elevation else Land.height(u.x, u.z)
+        local goal = V(u.x, y, u.z)
         if not obj then
             obj = People.make(u)
             S.units[u.id] = obj
             obj.model.Parent = folder
-            obj.yaw = u.yaw
+            obj.track = Motion.new(packet.time, u.x, y, u.z, u.yaw, u.action)
             obj.point = goal
             People.animate(obj, u, 0, goal, u.yaw)
         end
-        obj.goal, obj.u = goal, u
+        Motion.push(obj.track, packet.time, u.x, y, u.z, u.yaw, u.action)
+        obj.elevation, obj.u = y, u
     end
     for _, b in packet.buildings do
         live[b.id] = true
@@ -50,8 +82,15 @@ function S.update(packet)
             end
             local m = if b.progress == 100 then Architecture.make(b) else Architecture.stage(b, b.progress)
             m:PivotTo(F(b.x, 0, b.z) * T(0, b.rot * math.pi / 2, 0))
+            m:SetAttribute("Building", b.id)
+            for _, part in m:GetChildren() do
+                if part:IsA("BasePart") then
+                    part.CanQuery = true
+                end
+            end
             m.Parent = folder
-            S.buildings[b.id] = { model = m, stage = stage }
+            local cloth = m:FindFirstChild("Standard")
+            S.buildings[b.id] = { model = m, stage = stage, cloth = cloth, base = cloth and cloth.CFrame }
             if old then
                 local dust = Art.puff(m:FindFirstChildWhichIsA("BasePart"), "DEB684", 0)
                 dust:Emit(11)
@@ -82,6 +121,9 @@ function S.draw(dt, ids, selected)
     end
     for id, obj in S.units do
         local u = obj.u
+        local x, y, z, yaw, action = Motion.step(obj.track, dt)
+        local last = obj.point
+        obj.point = V(x, y, z)
         local near = (total - obj.point).Magnitude < 530
         if obj.model.Parent == nil and near then
             obj.model.Parent = folder
@@ -90,29 +132,57 @@ function S.draw(dt, ids, selected)
             if obj.model.Parent then
                 obj.model.Parent = nil
             end
-            obj.point = obj.goal
+
             if obj.mark then
                 obj.mark.Transparency = 1
+                obj.beacon.Enabled = false
             end
             continue
         end
-        if tickIdle or u.action ~= "idle" or (obj.point - obj.goal).Magnitude > 0.06 then
-            local alpha = 1 - math.exp(-16 * dt)
-            obj.point = obj.point:Lerp(obj.goal, alpha)
-            local d = u.yaw - obj.yaw
-            obj.yaw += math.atan2(math.sin(d), math.cos(d)) * alpha
-            People.animate(obj, u, os.clock(), obj.point, obj.yaw)
+        if tickIdle or action ~= "idle" or obj.last ~= action or obj.blend > 0.01 then
+            local distance = math.sqrt((last.X - x) ^ 2 + (last.Z - z) ^ 2)
+            obj.phase += math.min(2, distance) * 0.87
+            local walking = if action == "walk" and distance > 0.001 then 1 else 0
+            obj.blend += (walking - obj.blend) * (1 - math.exp(-18 * dt))
+            People.animate(obj, u, os.clock(), obj.point, yaw, action)
         end
         if ids[id] then
             if not obj.mark then
-                obj.mark = Art.post(guides, "Seleção", 0, 0, 0, 5.4, 0.13, "F5D683", Enum.Material.Neon)
+                obj.mark = Art.post(guides, "Seleção", 0, 0, 0, 6.2, 0.11, "F5D683", Enum.Material.Neon)
                 obj.mark.CastShadow = false
+                local beacon = Instance.new("BillboardGui")
+                beacon.Name = "Selected"
+                beacon.Size = UDim2.fromOffset(13, 13)
+                beacon.StudsOffsetWorldSpace = V(0, 8.6, 0)
+                beacon.AlwaysOnTop = true
+                beacon.Active = false
+                beacon.Parent = obj.mark
+                local diamond = Instance.new("Frame")
+                diamond.Position = UDim2.fromOffset(3, 3)
+                diamond.Size = UDim2.fromOffset(7, 7)
+                diamond.Rotation = 45
+                diamond.BackgroundColor3 = Art.C("FFE2A0")
+                diamond.BorderSizePixel = 1
+                diamond.BorderColor3 = Art.C("422F18")
+                diamond.Parent = beacon
+                obj.beacon = beacon
             end
-            obj.mark.Transparency = 0.42
+            obj.beacon.Enabled = true
+            obj.mark.Transparency = 0.56
             obj.mark.CFrame = F(obj.point + V(0, 0.17, 0)) * T(0, 0, math.pi / 2)
         elseif obj.mark then
             obj.mark:Destroy()
             obj.mark = nil
+            obj.beacon = nil
+        end
+    end
+    if tickIdle then
+        for _, entry in S.buildings do
+            local cloth = entry.cloth
+            if cloth then
+                local wave = math.sin(os.clock() * 3.5 + entry.b.id)
+                cloth.CFrame = entry.base * F(-3.05, 0, 0) * T(0, wave * 0.16, 0.045 * wave) * F(3.05, 0, 0)
+            end
         end
     end
     local picked = selected and S.buildings[selected]
