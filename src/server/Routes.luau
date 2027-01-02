@@ -80,7 +80,46 @@ local function nearest(blocked, x, z)
     end
     return best or start
 end
-function Routes.group(blocked, units, x, z)
+-- Fit oriented ranks to the reachable cells in the shared field. At a cliff,
+-- the nearest free slot wins rather than sending a rank into the water.
+local function ranks(units, queue, gx, gz, formation)
+    local dx, dz = 0, 0
+    for _, unit in units do
+        dx += gx - unit.x
+        dz += gz - unit.z
+    end
+    local angle = math.atan2(dz, dx)
+    local fx, fz = math.cos(angle), math.sin(angle)
+    local columns = if formation == 1
+        then math.min(9, #units)
+        elseif formation == 2 then math.min(2, #units)
+        else math.ceil(math.sqrt(#units))
+    local spacing = if formation == 3 then 16 else 8
+    local result, used = {}, {}
+    for i = 1, #units do
+        local row = math.floor((i - 1) / columns)
+        local across = ((i - 1) % columns - (math.min(columns, #units - row * columns) - 1) / 2) * spacing
+        local back = (row - (math.ceil(#units / columns) - 1) / 2) * spacing
+        local tx, tz = gx - fz * across - fx * back, gz + fx * across - fz * back
+        local best, dist = nil, math.huge
+        for j = 1, math.min(#queue, 1600) do
+            local cell = queue[j]
+            if not used[cell] then
+                local a, b = R.coords(cell)
+                local d = R.dist(a, b, tx, tz)
+                if d < dist then
+                    best, dist = cell, d
+                end
+            end
+        end
+        if not best then
+            break
+        end
+        result[i], used[best] = best, true
+    end
+    return result
+end
+function Routes.group(blocked, units, x, z, formation)
     local goal = nearest(blocked, x, z)
     local distance = { [goal] = 0 }
     local queue = { goal }
@@ -93,7 +132,8 @@ function Routes.group(blocked, units, x, z)
             starts[i] = true
         end
     end
-    while head <= #queue and (remaining > 0 or #queue < #units * 2) do
+    local minimum = if formation then math.min(1600, #units * 40) else #units * 2
+    while head <= #queue and (remaining > 0 or #queue < minimum) do
         local i = queue[head]
         head += 1
         if starts[i] then
@@ -127,6 +167,9 @@ function Routes.group(blocked, units, x, z)
         local da, db = R.dist(ax, az, gx, gz), R.dist(bx, bz, gx, gz)
         return da < db or (da == db and a < b)
     end)
+    if formation then
+        slots = ranks(units, queue, gx, gz, formation)
+    end
     local rank = 0
     for _, u in units do
         local i = R.cell(u.x, u.z)
@@ -191,7 +234,7 @@ function Routes.group(blocked, units, x, z)
 end
 
 -- Stop next to a building/resource, or at the nearest reachable point for an order into water.
-function Routes.find(blocked, u, x, z, object, busy)
+function Routes.find(blocked, u, x, z, object, busy, limit)
     local start = R.cell(u.x, u.z)
     local gx, gz = R.coords(if object then R.cell(x, z) else nearest(blocked, x, z))
     local w, d = 0, 0
@@ -202,12 +245,16 @@ function Routes.find(blocked, u, x, z, object, busy)
             w, d = 8, 8
         end
         gx, gz = object.x, object.z
+        if object.kind == "barracks" then
+            gx += w % 16 / 2
+            gz += d % 16 / 2
+        end
     end
     local queue, prev, score = {}, {}, { [start] = 0 }
     local best, remaining = start, math.huge
     push(queue, start, 0, 0)
     local count = 0
-    local fallback, deadline = nil, 10000
+    local fallback, deadline = nil, limit or 24000
     while #queue > 0 and count < deadline do
         local i, g = pop(queue)
         if score[i] ~= g then

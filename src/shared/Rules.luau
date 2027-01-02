@@ -15,8 +15,15 @@ local R = {
         { name = "Altos", coins = 5, yield = 0.8 },
     },
     sale = { stock = 50, cash = 75 },
-    catalog = { { "home", "farm", "depot" }, { "sawmill", "mine", "mill" }, { "post", "market", "road" } },
+    catalog = {
+        { "home", "farm", "depot" },
+        { "sawmill", "mine", "mill" },
+        { "post", "market", "road" },
+        { "barracks" },
+    },
+    formations = { "Linha", "Coluna", "Dispersa" },
     explanation = {
+        barracks = "Recruta mosqueteiros, cavalaria e canhões.",
         home = "Acomoda mais 5 habitantes.",
         farm = "Envie trabalhadores para cultivar alimentos.",
         depot = "Recebe madeira, pedra e alimentos.",
@@ -31,6 +38,7 @@ local R = {
     yearSeconds = 90,
     maxPopulation = 45,
     houses = {
+        barracks = { label = "Quartel", w = 24, d = 16, cash = 150, stock = 135, seconds = 16, upkeep = 4, hp = 540 },
         post = { label = "Posto avançado", w = 16, d = 16, cash = 180, stock = 150, seconds = 20, upkeep = 4 },
         sawmill = { label = "Serraria", w = 24, d = 16, cash = 100, stock = 90, seconds = 13, upkeep = 2 },
         mine = { label = "Mina", w = 24, d = 16, cash = 100, stock = 90, seconds = 13, upkeep = 2 },
@@ -43,6 +51,20 @@ local R = {
         depot = { label = "Centro de coleta", w = 24, d = 16, cash = 75, stock = 90, seconds = 12 },
     },
     jobs = {
+        musketeer = {
+            label = "Mosqueteiro",
+            cash = 55,
+            food = 40,
+            seconds = 8,
+            speed = 15,
+            sight = 81,
+            hp = 90,
+            range = 52,
+            damage = 18,
+            cycle = 2.0,
+        },
+        cavalry = { label = "Cavalaria", cash = 90, food = 65, seconds = 12, speed = 24, sight = 96, hp = 145, range = 8, damage = 22, cycle = 1.3 },
+        cannon = { label = "Canhão", cash = 140, food = 55, seconds = 17, speed = 10, sight = 104, hp = 115, range = 85, damage = 48, cycle = 4.3 },
         worker = { label = "Trabalhador", cash = 40, food = 45, seconds = 8, speed = 15, sight = 67 },
         scout = { label = "Explorador", cash = 60, food = 65, seconds = 12, speed = 25, sight = 119 },
     },
@@ -186,9 +208,7 @@ function R.fit(n, kind, x, z, rot, buildings, nodes)
         end
     end
     for _, bridge in R.bridges do
-        if
-            math.abs(bridge.x - x) < (bridge.width + w) / 2 and math.abs(bridge.z - z) < (bridge.depth + d) / 2
-        then
+        if math.abs(bridge.x - x) < (bridge.width + w) / 2 and math.abs(bridge.z - z) < (bridge.depth + d) / 2 then
             return "Mantenha livre a passagem da ponte."
         end
     end

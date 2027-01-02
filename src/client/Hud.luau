@@ -102,7 +102,15 @@ clear.TextSize = 21
 local picker = W.panel(gameUI, 0, 0, 396, 150)
 picker.Visible = false
 local entries, tabs = {}, {}
+local guide = W.frame(picker, 141, 40, 245, 100)
+W.label(guide, 4, 0, 236, 20, "Recrutamento no quartel", 15, "F5D482", true, true)
+for j, role in
+    { "Mosqueteiros detêm a cavalaria.", "Cavaleiros investem contra canhões.", "Canhões atingem grupos e quartéis." }
+do
+    W.label(guide, 4, j * 22, 237, 21, role, 12, "E7E2D2", false, true)
+end
 local function category(page)
+    guide.Visible = page == 4
     for i, kinds in R.catalog do
         tabs[i].BackgroundColor3 = Color3.fromHex(if i == page then "906739" else "243D4F")
         for _, kind in kinds do
@@ -110,11 +118,12 @@ local function category(page)
         end
     end
 end
-W.button(picker, 307, 4, 82, 31, "Voltar", command("clear"))
-for i, label in { "Vila", "Produção", "Expansão" } do
-    tabs[i] = W.button(picker, 8 + (i - 1) * 99, 4, 94, 31, label, function()
+W.button(picker, 320, 4, 69, 31, "Voltar", command("clear"))
+for i, label in { "Vila", "Produção", "Expansão", "Militar" } do
+    tabs[i] = W.button(picker, 8 + (i - 1) * 78, 4, 74, 31, label, function()
         category(i)
     end)
+    tabs[i].TextSize = 12
     for j, kind in R.catalog[i] do
         local name = R.houses[kind]
         local btn = W.button(picker, 8 + (j - 1) * 129, 40, 122, 102, "", command("place", kind))
@@ -316,14 +325,11 @@ function H.state(s, land)
                 122,
                 62,
                 m,
-                if kind == "mill" or kind == "post"
-                    then 45
-                    elseif kind == "farm" or kind == "road" then 37
-                    else 31,
+                if kind == "mill" or kind == "post" then 45 elseif kind == "farm" or kind == "road" then 37 else 31,
                 if kind == "farm" or kind == "road" then 2 elseif kind == "mill" or kind == "post" then 10 else 5
             )
         end
-        H.note("Dois toques selecionam unidades iguais. Toque nos recursos do topo para ver os impostos.")
+        H.note("Dois toques selecionam unidades iguais. Construa um quartel na aba Militar.")
     end
     economy(s)
     for key, label in stats do
@@ -356,6 +362,9 @@ function H.state(s, land)
     for i = #markers, total + 1, -1 do
         table.remove(markers):Destroy()
     end
+    if s.reserved and s.reserved > 0 then
+        stats.population.Text = (s.population + s.reserved) .. "/" .. s.cap
+    end
     local names = {}
     for _, c in s.contacts do
         names[#names + 1] = tostring(c.id)
@@ -379,15 +388,24 @@ function H.commands(caption, info, buttons, mode)
     end
     title.Text = caption
     hint.Text = info
-    local key = mode .. tostring(buttons[1] and buttons[1][4])
+    local key = mode
+    for _, entry in buttons do
+        key ..= "/" .. entry[1] .. tostring(entry[3]) .. tostring(entry[4])
+    end
     if lastSet == key then
         return
     end
     lastSet = key
     actions:ClearAllChildren()
     local units = mode == "worker" or mode == "scout"
-    local training = mode == "hall"
+    local training = mode == "hall" or mode == "barracks"
     local start = if units then (if #buttons == 3 then 156 else 190) elseif training then 152 else 195
+    if mode == "barracks" then
+        start = 110
+    end
+    if mode == "army" then
+        start = 104
+    end
     local width = 348 - start
     badge.Visible = units and #buttons < 3
     if badge.Visible then
@@ -398,29 +416,21 @@ function H.commands(caption, info, buttons, mode)
     local right = if #buttons == 0 then 345 else start - 6
     position(title, x, 3)
     title.Size = UDim2.fromOffset(right - x, 26)
-    title.TextSize = if training or units then 17 else 19
+    title.TextSize = if mode == "army" then 14 elseif training or units then 17 else 19
     position(hint, x, 26)
     hint.Size = UDim2.fromOffset(right - x, 33)
     hint.TextSize = if units then 12 else 11
     hint.TextWrapped = true
     local span = math.floor((width + 6) / math.max(#buttons, 1))
     for i, b in buttons do
-        local btn = W.button(
-            actions,
-            (i - 1) * span,
-            0,
-            span - 6,
-            42,
-            if training then "" else b[1],
-            command(b[2], b[3]),
-            b[4]
-        )
-        btn.TextSize = if #buttons == 3 then 11 else 12
+        local btn =
+            W.button(actions, (i - 1) * span, 0, span - 6, 42, if training then "" else b[1], command(b[2], b[3]), b[4])
+        btn.TextSize = if mode == "army" and #b[1] > 6 then 9 elseif #buttons >= 3 then 11 else 12
         if training then
             local job = R.jobs[b[3]]
             local col = if b[4] then "16212A" else "FCE6BB"
-            W.label(btn, 1, 2, span - 8, 19, job.label, 12, col, true)
-            W.label(btn, 1, 20, span - 8, 20, job.cash .. " / " .. job.food, 12, col)
+            W.label(btn, 1, 2, span - 8, 19, job.label, if mode == "barracks" then 10 else 12, col, true)
+            W.label(btn, 1, 20, span - 8, 20, job.cash .. " / " .. job.food, if mode == "barracks" then 11 else 12, col)
         end
     end
 end

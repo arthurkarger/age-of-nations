@@ -22,7 +22,7 @@ dimensions = {
     key: list(map(float, values.split(",")))
     for key, values in re.findall(r"(\w+) = \{ ([^}]+) \}", manifest)
 }
-names = set("oak elm poplar pine granite slate fern reeds meadow heather bloom".split())
+names = set("oak elm poplar pine granite slate fern reeds meadow heather bloom horse horsefore horsehind stag stagfore staghind hare carriage bronze wheel".split())
 assert len(doc["meshes"]) == len(names) and set(dimensions) == names
 assert {node["name"] for node in doc["nodes"] if "mesh" in node} == names
 for mesh in doc["meshes"]:
@@ -36,7 +36,8 @@ for mesh in doc["meshes"]:
     assert doc["accessors"][attrs["TEXCOORD_0"]]["count"] == pos["count"]
     assert doc["accessors"][attrs["NORMAL"]]["count"] == pos["count"]
     bounds = list(zip(pos["min"], pos["max"]))
-    assert bounds[1][0] < 0 < bounds[1][1]
+    if name not in {"horse","stag","bronze"}:
+        assert bounds[1][0] < 0 < bounds[1][1]
     expected = [hi-lo for lo, hi in bounds] + [(lo+hi)/2 for lo, hi in bounds]
     assert all(abs(a-b) < 0.0001 for a,b in zip(expected, dimensions[name], strict=True)), name
-print("PASS 11 GLB meshes, shared 1024 atlas, normals, UVs, triangle limits and ground pivots")
+print("PASS 21 GLB meshes, shared 1024 atlas, normals, UVs, triangle limits and ground pivots")

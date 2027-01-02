@@ -2,6 +2,7 @@
 -- anchored, so Motor6Ds carry clothing, tools and equipment through the work cycle.
 local A = require(script.Parent.Art)
 local R = require(game.ReplicatedStorage.Shared.Rules)
+local Field = require(script.Parent.Field)
 local P = {}
 local F, T, V, M = CFrame.new, CFrame.Angles, Vector3.new, Enum.Material
 local function motor(p, q, name, axis)
@@ -31,6 +32,10 @@ function P.make(u)
         elseif u.id % 3 == 0 then
             cloth = "C1AC8B"
         end
+    end
+    local soldier = R.jobs[u.kind].hp ~= nil
+    if soldier then
+        cloth = tint
     end
     local brown, brass = "483123", "DCB85F"
     local function base(n, x, y, z, w, h, d, c, mat)
@@ -74,7 +79,47 @@ function P.make(u)
     wear(torso, "Bandolier", 0, 3.14, -0.54, 0.24, 2.28, 0.095, brown, M.Leather, T(0, 0, -0.72))
     wear(head, "Hair", 0, 4.68, 0.33, 1.18, 0.88, 0.78, if u.id % 2 == 1 then "503828" else "865537")
     local turn = T(0, 0, math.pi / 2)
-    if u.culture == 3 then
+    if soldier then
+        local black = "28313B"
+        local trim = if u.culture == 3 then "F0DCB4" elseif u.culture == 1 then "473E35" else black
+        wear(head, "Quepe", 0, 5.27, 0, 0.94, 1.54, 1.54, trim, M.Fabric, turn, Enum.PartType.Cylinder)
+        wear(head, "Pala", 0, 4.97, -0.59, 1.38, 0.13, 0.94, black, M.Leather)
+        wear(head, "Galão", 0, 5.61, 0, 0.12, 1.57, 1.57, brass, M.Metal, turn, Enum.PartType.Cylinder)
+        wear(head, "Distintivo", 0, 5.31, -0.76, 0.31, 0.31, 0.1, brass, M.Metal, T(0, 0, 0.785))
+        wear(
+            head,
+            "Pluma",
+            -0.51,
+            5.88,
+            0,
+            0.36,
+            0.92,
+            0.32,
+            if u.kind == "cavalry" then "CE4939" else "F5E3BF",
+            M.Fabric,
+            T(0, 0, 0.22),
+            Enum.PartType.Ball
+        )
+        for _, side in { -1, 1 } do
+            wear(torso, "Correia", 0, 3.19, -0.615, 0.21, 2.24, 0.09, "E5D8BC", M.Leather, T(0, 0, side * 0.71))
+            wear(torso, "Ombreira", side * 1.37, 4.02, 0, 0.93, 0.19, 1.13, brass, M.Fabric)
+        end
+        if u.kind == "musketeer" then
+            -- Long axis points down along the arm and forward when shouldered.
+            local arm = model["Right Arm"]
+            wear(arm, "Coronha", 1.15, 2.62, -0.54, 0.31, 2.16, 0.42, "7E4B31", M.Wood)
+            wear(arm, "Cano", 1.15, 0.53, -0.61, 3.58, 0.27, 0.27, "383B3E", M.Metal, turn, Enum.PartType.Cylinder)
+            for _, y in { 1.8, 0.11, -1.13 } do
+                wear(arm, "Anel", 1.15, y, -0.61, 0.14, 0.33, 0.33, brass, M.Metal, turn, Enum.PartType.Cylinder)
+            end
+            wear(arm, "Baioneta", 1.15, -1.55, -0.48, 0.14, 0.94, 0.12, "CAD4D3", M.Metal)
+        elseif u.kind == "cavalry" then
+            local arm = model["Right Arm"]
+            wear(arm, "Guarda", 1.5, 2.24, -0.73, 0.92, 0.18, 0.17, brass, M.Metal)
+            wear(arm, "Sabre", 1.5, 2.29, -2.26, 0.14, 0.25, 3.03, "D6DDDF", M.Metal, T(0.12, 0, 0))
+            wear(arm, "Ponta", 1.5, 2.62, -4.11, 0.14, 0.17, 0.86, "E7ECED", M.Metal, T(0.32, 0, 0))
+        end
+    elseif u.culture == 3 then
         wear(head, "Linho", 0, 5.06, 0, 1.73, 0.91, 1.72, "F2E3C1", M.Fabric, nil, Enum.PartType.Ball)
         wear(head, "Faixa", 0, 5.08, 0, 0.23, 1.81, 1.81, tint, M.Fabric, turn, Enum.PartType.Cylinder)
         wear(head, "Véu", 0.45, 4.39, 0.67, 0.88, 1.67, 0.18, "E2CEAA", M.Fabric, T(0, 0, 0.12))
@@ -95,7 +140,9 @@ function P.make(u)
         wear(head, "Ribbon", 0, 5.1, 0, 0.16, 1.39, 1.39, tint, M.Fabric, turn, Enum.PartType.Cylinder)
     end
     r.bag = wear(torso, "Satchel", 0, 3, 0.83, 1.42, 1.56, 0.69, "846342", M.Leather)
-    if scout then
+    if soldier then
+        r.bag.Color = A.C("383436")
+    elseif scout then
         wear(torso, "Bedroll", 0, 3.91, 0.87, 1.95, 0.61, 0.61, "CFB67A", M.Fabric, nil, Enum.PartType.Cylinder)
         wear(
             model["Right Arm"],
@@ -131,7 +178,9 @@ function P.make(u)
             r.tools[job] = tool
         end
     end
-    if scout then
+    if soldier then
+        wear(torso, "Cartucheira", 0.66, 2.4, -0.61, 0.6, 0.56, 0.27, "322F2B", M.Leather)
+    elseif scout then
         wear(torso, "Mantle", 0, 3.58, 0.59, 2.32, 0.82, 0.24, tint, M.Fabric)
         wear(head, "Cockade", -0.55, 5.42, -0.13, 0.31, 1.16, 0.32, "EDCA75", M.Fabric, T(0, 0, 0.37))
         wear(torso, "Compass", 0.53, 3.47, -0.65, 0.34, 0.34, 0.15, brass, M.Metal)
@@ -139,37 +188,11 @@ function P.make(u)
         wear(torso, "Apron", 0, 2.94, -0.55, 1.24, 1.18, 0.1, if rus then "805539" else "956E4E", M.Leather)
         wear(torso, "Pocket", -0.14, 2.84, -0.62, 0.72, 0.42, 0.07, "63402D", M.Leather)
     end
-    if not scout then
+    if not scout and not soldier then
         r.loads = {
             tree = {
-                wear(
-                    torso,
-                    "Lenha",
-                    0,
-                    2.91,
-                    -1.22,
-                    3.35,
-                    0.74,
-                    0.74,
-                    "74482A",
-                    M.Wood,
-                    nil,
-                    Enum.PartType.Cylinder
-                ),
-                wear(
-                    torso,
-                    "Lenha",
-                    0,
-                    3.52,
-                    -1.12,
-                    3.16,
-                    0.65,
-                    0.65,
-                    "BC8553",
-                    M.Wood,
-                    nil,
-                    Enum.PartType.Cylinder
-                ),
+                wear(torso, "Lenha", 0, 2.91, -1.22, 3.35, 0.74, 0.74, "74482A", M.Wood, nil, Enum.PartType.Cylinder),
+                wear(torso, "Lenha", 0, 3.52, -1.12, 3.16, 0.65, 0.65, "BC8553", M.Wood, nil, Enum.PartType.Cylinder),
             },
             rock = {
                 wear(torso, "Caixote", 0, 2.86, -1.18, 2.55, 0.77, 1.09, "946139", M.WoodPlanks),
@@ -177,34 +200,8 @@ function P.make(u)
                 wear(torso, "Pedra", 0.5, 3.34, -1.18, 0.85, 0.74, 0.77, "BCB8A6", M.Rock, T(0, -0.23, -0.21)),
             },
             farm = {
-                wear(
-                    torso,
-                    "Feixe",
-                    0,
-                    3.15,
-                    -1.31,
-                    2.98,
-                    1.14,
-                    1.13,
-                    "E1B94C",
-                    M.Grass,
-                    nil,
-                    Enum.PartType.Cylinder
-                ),
-                wear(
-                    torso,
-                    "Cordão",
-                    0,
-                    3.15,
-                    -1.31,
-                    0.37,
-                    1.2,
-                    1.2,
-                    brown,
-                    M.Fabric,
-                    nil,
-                    Enum.PartType.Cylinder
-                ),
+                wear(torso, "Feixe", 0, 3.15, -1.31, 2.98, 1.14, 1.13, "E1B94C", M.Grass, nil, Enum.PartType.Cylinder),
+                wear(torso, "Cordão", 0, 3.15, -1.31, 0.37, 1.2, 1.2, brown, M.Fabric, nil, Enum.PartType.Cylinder),
             },
         }
         r.shown = false
@@ -284,6 +281,39 @@ function P.animate(r, u, t, point, yaw, action)
     pose(r.parts.LeftArm, T(if working then 0.58 + strike elseif carrying then 1.31 else -walk, 0, 0))
     pose(r.parts.RightArm, T(if working then 1.95 * strike elseif carrying then 1.31 else walk, 0, 0))
     pose(r.neck, T(math.sin(t * 2 + u.id) * 0.04, 0, 0))
-    r.model:PivotTo(F(point + V(0, 3.75 + bounce, 0)) * T(0, yaw, 0))
+    local origin = F(point) * T(0, yaw, 0)
+    local elapsed = t - (r.fired or -10)
+    local kick = math.max(0, 1 - elapsed / 0.38) ^ 2
+    if u.kind == "cavalry" then
+        r.horse = r.horse or Field.animal(r.model, "horse", 1)
+        local swing = if elapsed < 0.52 then math.sin(elapsed * math.pi / 0.52) else 0
+        pose(r.parts.RightArm, T(0.98 - 1.85 * swing, 0.85 * swing, 0.39))
+        pose(r.parts.LeftArm, T(0.91, 0, -0.16))
+        pose(r.parts.RightLeg, F(0.62, 0.07, 0) * T(0.23, 0, 0.15))
+        pose(r.parts.LeftLeg, F(-0.62, 0.07, 0) * T(0.23, 0, -0.15))
+        pose(r.body, T(-0.14 * r.blend, -0.39 * swing, 0))
+        r.model:PivotTo(origin * F(0, if r.horse then 6.35 + bounce else 3.75, 0.17))
+        if r.horse then
+            Field.gait(r.horse, origin, r.phase * 0.62, r.blend)
+        end
+    elseif u.kind == "cannon" then
+        r.gun = r.gun or Field.gun(r.model)
+        pose(r.parts.RightArm, T(0.95 - kick * 0.37, 0, 0))
+        pose(r.parts.LeftArm, T(0.95, 0, 0))
+        pose(r.body, T(-0.25 + 0.32 * kick, 0, 0))
+        r.model:PivotTo(origin * F(if r.gun then -1.88 else 0, 3.75 + bounce, if r.gun then 3.7 else 0))
+        if r.gun then
+            Field.roll(r.gun, origin, r.phase / 0.87 / 2, 0.94 * kick)
+        end
+    else
+        if u.kind == "musketeer" then
+            local raised = if action == "attack" or kick > 0 then 1 else 0
+            local reload = if elapsed < 1.45 then math.sin(math.max(0, elapsed - 0.3) * math.pi / 1.15) else 0
+            pose(r.parts.RightArm, T(1.07 + raised * 0.5 + kick * 0.18 + reload * 0.87, 0, -0.16))
+            pose(r.parts.LeftArm, T(if raised == 1 then 1.42 + reload * 0.34 else -walk, 0, raised * 0.74))
+            pose(r.body, T(0.15 * kick, -0.1 * raised, 0))
+        end
+        r.model:PivotTo(origin * F(0, 3.75 + bounce, 0))
+    end
 end
 return P

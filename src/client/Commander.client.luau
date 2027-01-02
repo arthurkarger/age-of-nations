@@ -11,6 +11,8 @@ local remote = Shared:WaitForChild("Orders")
 local state
 local selection = {}
 local enqueue = false
+local formation = 1
+local practice = false
 local building, ghost
 local mode = "normal"
 local Selection = require(script.Parent.Selection)
@@ -24,7 +26,14 @@ local function focus(x, z)
     player:SetAttribute("AONFocusRevision", revision)
 end
 local function send(o)
-    if o.op == "move" or o.op == "gather" or o.op == "assist" or o.op == "build" then
+    if
+        o.op == "move"
+        or o.op == "attack"
+        or o.op == "drill"
+        or o.op == "gather"
+        or o.op == "assist"
+        or o.op == "build"
+    then
         o.append = enqueue
     end
     remote:FireServer(o)
@@ -37,6 +46,7 @@ local function ids()
     return list
 end
 local function reset()
+    practice = false
     ghost = nil
     mode = "normal"
     S.cancel()
@@ -49,6 +59,7 @@ local function clear()
     previous = nil
 end
 local verbs = {
+    attack = "Em combate",
     walk = "Em marcha",
     idle = "À espera de ordens",
     build = "Construindo",
@@ -87,16 +98,26 @@ local function refresh()
                     "scout",
                 },
             }, "hall")
+        elseif b.progress == 100 and b.kind == "barracks" then
+            local note = if b.queue > 0 then "Fila " .. b.queue .. " • " .. b.training .. " s" else "Moedas / comida"
+            H.commands(
+                name,
+                note,
+                { { "Mosqueteiro", "train", "musketeer", true }, { "Cavalaria", "train", "cavalry" }, {
+                    "Canhão",
+                    "train",
+                    "cannon",
+                } },
+                "barracks"
+            )
         elseif b.progress == 100 and b.kind == "market" then
             H.commands(name, R.explanation.market, { { "Vender 50", "sell", b.id, true } }, "market" .. b.id)
         else
-            local info = if b.progress < 100
-                then "Envie trabalhadores para terminar a obra."
-                else R.explanation[b.kind]
+            local info = if b.progress < 100 then "Envie trabalhadores para terminar a obra." else R.explanation[b.kind]
             H.commands(name .. (if b.progress < 100 then "  " .. b.progress .. "%" else ""), info, {}, "info")
         end
     elseif next(selection) then
-        local count, workers, first, queued = 0, 0, nil, 0
+        local count, workers, first, queued, troops = 0, 0, nil, 0, 0
         for id in selection do
             local obj = S.units[id]
             if not obj then
@@ -106,6 +127,9 @@ local function refresh()
             first = obj.u
             queued = math.max(queued, first.queued or 0)
             count += 1
+            if first.hp then
+                troops += 1
+            end
             if first.kind == "worker" then
                 workers += 1
             end
@@ -115,10 +139,31 @@ local function refresh()
             refresh()
             return
         end
+        if troops == count then
+            local status = if count == 1 then first.hp .. " / " .. R.jobs[first.kind].hp .. " PV" else "Toque no alvo"
+            if practice then
+                status = "Toque no chão"
+            elseif queued > 0 then
+                status = "Fila " .. queued .. "/" .. R.orderLimit
+            end
+            H.commands(
+                if count == 1 then R.jobs[first.kind].label else count .. " tropas",
+                status,
+                {
+                    { R.formations[formation], "formation" },
+                    { "Todos", "army" },
+                    { "Treino", "drill", nil, practice },
+                    { "Fila", "enqueue", nil, enqueue },
+                    { "Parar", "stop" },
+                },
+                "army"
+            )
+            return
+        end
         local caption = if count == 1
             then R.jobs[first.kind].label
             elseif workers == count then count .. " trabalhadores"
-            elseif workers == 0 then count .. " exploradores"
+            elseif workers == 0 and troops == 0 then count .. " exploradores"
             else count .. " unidades"
         local info = if count == 1 and (first.load or 0) > 0
             then "Carga " .. first.load
@@ -143,7 +188,8 @@ local function move(x, z)
     end
     x = math.clamp(x, 4 - R.half, R.half - 4)
     z = math.clamp(z, 4 - R.half, R.half - 4)
-    send({ op = "move", x = x, z = z, ids = ids() })
+    send({ op = if practice then "drill" else "move", x = x, z = z, ids = ids(), formation = formation })
+    practice = false
     S.ping(x, z)
     previous = nil
 end
@@ -180,17 +226,28 @@ local function action(op, id)
                 break
             end
         end
+    elseif op == "formation" then
+        formation = formation % #R.formations + 1
+        H.note(R.formations[formation] .. " na próxima marcha. Toque no destino.")
+    elseif op == "army" then
+        clear()
+        for i, entry in S.units do
+            if entry.own and entry.u.hp then
+                selection[i] = true
+            end
+        end
+    elseif op == "drill" then
+        practice = not practice
+        if practice then
+            H.note("Toque em terreno livre à vista para treinar sem causar dano.")
+        end
     elseif op == "enqueue" then
         enqueue = not enqueue
-        H.note(
-            if enqueue
-                then "Fila ativa. Toque nos destinos em ordem."
-                else "A próxima ordem substituirá a fila."
-        )
+        H.note(if enqueue then "Fila ativa. Toque nos destinos em ordem." else "A próxima ordem substituirá a fila.")
     elseif op == "sell" then
         send({ op = "sell", id = id })
     elseif op == "train" then
-        send({ op = "train", kind = id })
+        send({ op = "train", kind = id, id = building })
     elseif op == "stop" then
         enqueue = false
         send({ op = "stop", ids = ids() })
@@ -229,16 +286,19 @@ local function action(op, id)
     end
     refresh()
 end
-local function unitAt(pos, touch)
+local function unitAt(pos, touch, armed, right)
     local cam = workspace.CurrentCamera
     local pixels = cam.ViewportSize.Y
         / (2 * math.max(cam.CFrame.Position.Y, 1) * math.tan(math.rad(cam.FieldOfView * 0.5)))
     local nearest, best = nil, math.clamp(2.7 * pixels, if touch then 17 else 9, if touch then 36 else 29)
     for id, obj in S.units do
-        if obj.u.owner ~= state.nation.id then
+        if (not obj.own and not (armed and obj.u.hp)) or (right and obj.own) then
             continue
         end
-        local p, ok = workspace.CurrentCamera:WorldToScreenPoint(obj.point + Vector3.new(0, 3.65, 0))
+        local p, ok = workspace.CurrentCamera:WorldToScreenPoint(
+            obj.point
+                + Vector3.new(0, if obj.u.kind == "cavalry" then 5.5 elseif obj.u.kind == "cannon" then 2 else 3.65, 0)
+        )
         local d = (V2(p.X, p.Y) - pos).Magnitude
         if ok and d < best then
             nearest, best = id, d
@@ -258,7 +318,25 @@ local function hit(pos, right, touch)
         refresh()
         return
     end
-    local id = unitAt(pos, touch)
+    if practice then
+        move(x, z)
+        refresh()
+        return
+    end
+    local armed = false
+    for i in selection do
+        if S.units[i] and S.units[i].u.hp then
+            armed = true
+            break
+        end
+    end
+    local id = unitAt(pos, touch, armed, right)
+    if id and not S.units[id].own then
+        send({ op = "attack", id = id, ids = ids() })
+        S.ping(S.units[id].point.X, S.units[id].point.Z, true)
+        previous = nil
+        return
+    end
     if id and not right then
         building = nil
         enqueue = false
@@ -276,9 +354,18 @@ local function hit(pos, right, touch)
     end
     previous = nil
     local targetType, targetId = S.target(pos)
+    if armed and targetType == "building" then
+        local item = S.buildings[targetId]
+        local b = item and item.b
+        if b and b.owner ~= state.nation.id and b.kind == "barracks" then
+            send({ op = "attack", id = targetId, ids = ids() })
+            S.ping(b.x, b.z, true)
+            return
+        end
+    end
     local worker = false
     for i in selection do
-        if S.units[i].u.kind == "worker" then
+        if S.units[i] and S.units[i].u.kind == "worker" then
             worker = true
             break
         end
@@ -360,7 +447,10 @@ local function drag(a, b)
         if obj.u.owner ~= state.nation.id then
             continue
         end
-        local p, ok = workspace.CurrentCamera:WorldToScreenPoint(obj.point + Vector3.new(0, 3.65, 0))
+        local p, ok = workspace.CurrentCamera:WorldToScreenPoint(
+            obj.point
+                + Vector3.new(0, if obj.u.kind == "cavalry" then 5.5 elseif obj.u.kind == "cannon" then 2 else 3.65, 0)
+        )
         if ok and (p.X - a.X) * (p.X - b.X) <= 0 and (p.Y - a.Y) * (p.Y - b.Y) <= 0 then
             selection[id] = true
         end

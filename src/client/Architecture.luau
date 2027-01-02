@@ -105,15 +105,7 @@ local function tower(m, rus, slate, flag)
         local cf = T(0, i * math.pi / 2, 0)
         A.part(m, "Pillar", V(0.65, 4.6, 0.65), cf * F(3.25, 20.8, 3.25), oak)
         local face = cf * F(0, 16, 3.56)
-        A.part(
-            m,
-            "Clock",
-            V(0.34, 3.62, 3.62),
-            face * T(0, math.pi / 2, 0),
-            "EBDAAA",
-            M.Marble,
-            Enum.PartType.Cylinder
-        )
+        A.part(m, "Clock", V(0.34, 3.62, 3.62), face * T(0, math.pi / 2, 0), "EBDAAA", M.Marble, Enum.PartType.Cylinder)
         A.part(m, "Hours", V(0.19, 1.3, 0.19), face * F(0, 0.55, 0.21), beam)
         A.part(m, "Minutes", V(1.34, 0.17, 0.16), face * F(0.52, 0, 0.21) * T(0, 0, 0.36), beam)
     end
@@ -268,20 +260,7 @@ local function crops(m, rus, slate)
         end
     end
     for _, z in { -8.8, 8.8 } do
-        A.block(
-            m,
-            "Bale",
-            11,
-            1.53,
-            z,
-            3.45,
-            2.55,
-            2.55,
-            "E6B961",
-            M.Grass,
-            T(0, 0.24, 0),
-            Enum.PartType.Cylinder
-        )
+        A.block(m, "Bale", 11, 1.53, z, 3.45, 2.55, 2.55, "E6B961", M.Grass, T(0, 0.24, 0), Enum.PartType.Cylinder)
     end
     room(m, -9, 0.4, -5.5, 9, 5, 8, rus, slate, false, true)
     for i = 1, 3 do
@@ -304,19 +283,7 @@ local function arcade(m, w, z, h, accent)
             if j == 0 and side < 0 or j == bays and side > 0 then
                 continue
             end
-            block(
-                m,
-                "Arco",
-                x + side * 0.81,
-                h - 0.87,
-                z,
-                0.68,
-                2.4,
-                0.68,
-                "F9E8C7",
-                M.Plaster,
-                T(0, 0, -side * 0.77)
-            )
+            block(m, "Arco", x + side * 0.81, h - 0.87, z, 0.68, 2.4, 0.68, "F9E8C7", M.Plaster, T(0, 0, -side * 0.77))
         end
     end
     block(m, "Galeria", 0, h + 0.12, z - 1.3, w + 1.6, 0.6, 4.3, "F6E2BF", M.Limestone)
@@ -342,17 +309,7 @@ local function regional(m, b, slate)
             end
             local x = w * f * s
             block(m, "Moldura", x, h * 0.62, front, 2.88, 4.21, 0.6, "F6E7C2", M.Plaster)
-            block(
-                m,
-                "Veneziana",
-                x,
-                h * 0.62,
-                front + 0.37,
-                2.12,
-                3.66,
-                0.37,
-                if east then "473A32" else "255D5A"
-            )
+            block(m, "Veneziana", x, h * 0.62, front + 0.37, 2.12, 3.66, 0.37, if east then "473A32" else "255D5A")
             for j = -1, 1 do
                 block(m, "Ripa", x, h * 0.62 + j * 0.92, front + 0.62, 2.18, 0.16, 0.23, oak)
             end
@@ -405,7 +362,36 @@ end
 local function expansion(m, b, slate)
     local accent = R.colors[b.flag[1]]
     local rus = b.culture == 1
-    if b.kind == "post" then
+    if b.kind == "barracks" then
+        room(m, 0, 0.86, -2.4, 19.8, 7.2, 8.65, rus, slate, true)
+        dormer(m, 0, 11.6, 0, rus, slate)
+        standard(m, b.flag, -3.05, 16, -2.2)
+        for _, side in { -1, 1 } do
+            local x = side * 7.9
+            block(
+                m,
+                "Pavilhão",
+                x,
+                4.2,
+                3.42,
+                4.6,
+                6.9,
+                5.1,
+                if rus then oak else "CFB789",
+                if rus then M.WoodPlanks else M.Brick
+            )
+            roof(m, x, 7.76, 3.42, 4.75, 5.36, 2.65, slate, beam)
+            block(m, "Estandarte", x, 5.18, 6.07, 2.48, 4.25, 0.16, accent, M.Fabric)
+            block(m, "Debrum", x, 3.12, 6.17, 2.55, 0.28, 0.18, gilt, M.Fabric)
+            for _, slant in { -1, 1 } do
+                block(m, "Sabres", x, 5.4, 6.25, 0.18, 2.55, 0.11, "EFE6C9", M.Metal, T(0, 0, 0.69 * slant))
+            end
+            block(m, "Pilarete", side * 3.8, 2.42, 6.1, 0.8, 3.6, 0.83, stone, M.Cobblestone)
+            A.round(m, "Bala", side * 3.8, 4.48, 6.1, 0.98, 0.98, 0.98, "353E41", M.Metal)
+        end
+        block(m, "Entrada", 0, 0.88, 5.5, 6.7, 0.28, 5, "A59578", M.Cobblestone)
+        block(m, "Tapete", 0, 1.07, 5.45, 2.7, 0.1, 5, accent, M.Fabric)
+    elseif b.kind == "post" then
         for _, a in { -1, 1 } do
             for _, c in { -1, 1 } do
                 block(m, "Esteio", a * 4, 7, c * 4, 1, 14, 1, beam)
@@ -416,14 +402,7 @@ local function expansion(m, b, slate)
         end
         block(m, "Piso", 0, 10, 0, 11, 0.77, 11, oak, M.WoodPlanks)
         for j = 0, 3 do
-            A.part(
-                m,
-                "Peitoril",
-                V(11, 2.6, 0.67),
-                T(0, j * math.pi / 2, 0) * F(0, 11.45, 5),
-                accent,
-                M.WoodPlanks
-            )
+            A.part(m, "Peitoril", V(11, 2.6, 0.67), T(0, j * math.pi / 2, 0) * F(0, 11.45, 5), accent, M.WoodPlanks)
         end
         for j = 1, 10 do
             block(m, "Escada", 3.26, j, 4.59, 2.3, 0.28, 0.55, oak)

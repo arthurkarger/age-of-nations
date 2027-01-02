@@ -1,6 +1,6 @@
-# Age of Nations · 0.2.1 | Bosques do Vale
+# Age of Nations · 0.3.0 | Exércitos e fronteiras
 
-RTS multiplayer para Roblox. O Vale dos Três Vaus é um mapa fictício fixo de 2.048 × 2.048 studs com seis locais de fundação sorteados por servidor. A partida começa em 1800. O relógio avança um ano a cada 90 segundos, sem desbloqueios tecnológicos nesta versão.
+RTS multiplayer para Roblox. Cada servidor gera uma versão do Vale dos Três Vaus, um mapa fictício de 2.048 × 2.048 studs com seis locais de fundação. A partida começa em 1800. O relógio avança um ano a cada 90 segundos, sem desbloqueios tecnológicos nesta versão.
 
 ## Primeiros minutos
 
@@ -23,7 +23,25 @@ RTS multiplayer para Roblox. O Vale dos Três Vaus é um mapa fictício fixo de 
 | Girar prévia | R ou Girar | Girar |
 | Cancelar ou limpar seleção | Tecla X ou × no painel | × no painel |
 
-A nação começa com 1.000 moedas, 500 recursos, 300 alimentos, uma capital, cinco trabalhadores e um explorador. São 15 vagas, com teto de 45. Não há salvamento entre servidores. Ao sair da partida a nação é removida. Não há combate, partidos, diplomacia, comércio entre jogadores ou pesquisa nesta versão.
+A nação começa com 1.000 moedas, 500 recursos, 300 alimentos, uma capital, cinco trabalhadores e um explorador. São 15 vagas, com teto de 45. Não há salvamento entre servidores. Ao sair da partida a nação é removida. Não há partidos, diplomacia, comércio entre jogadores ou pesquisa nesta versão.
+
+## Exércitos
+
+Selecione um trabalhador e abra **Construir → Militar → Quartel**. A obra custa 150 moedas e 135 recursos, leva 16 segundos com um trabalhador e tem 540 pontos de vida quando concluída. Selecione o quartel pronto para recrutar.
+
+| Unidade | Moedas | Alimentos | Tempo | Uso |
+|---|---|---|---|---|
+| Mosqueteiro | 55 | 40 | 8 s | Dispara em linha de visão, com bônus contra cavalaria. |
+| Cavalaria | 90 | 65 | 12 s | Alcança inimigos rapidamente e causa dano extra a canhões. |
+| Canhão | 140 | 55 | 17 s | Atinge vários soldados próximos e causa dano extra a quartéis. |
+
+- Toque numa tropa e em **Todos** para reunir seu exército. Toque no nome da formação para alternar entre **Linha**, **Coluna** e **Dispersa**. As unidades assumem a formação no destino da próxima marcha.
+- Toque em uma tropa inimiga visível ou em um quartel inimigo concluído para atacar. Soldados ociosos defendem a área e perdem o alvo quando ele some de vista. Civis, exploradores e capitais ficam protegidos.
+- Para testar sozinho, selecione soldados, ative **Treino** e toque em um ponto livre e visível do terreno. Cada tropa executa um ataque sem causar dano.
+
+## Exploração
+
+O curso do rio, os lagos, as montanhas, as matas e as posições iniciais variam por servidor. As três pontes preservam os pontos de travessia. As áreas iniciais têm reservas equivalentes de madeira e pedra. A vegetação muda entre pradaria, estepe e taiga. Cervos e lebres são decorativos e só aparecem em áreas visíveis. A névoa de guerra acompanha o contorno da área explorada.
 
 ## Expansão e economia
 
@@ -37,21 +55,22 @@ Toque nos recursos do topo para abrir o orçamento, consultar a renda, os gastos
 |---|---|
 | Vila | Casa, fazenda e centro de coleta. |
 | Produção | Serraria, mina e moinho aumentam em 50% a carga de madeira, pedra e alimento coletada até 80 studs do respectivo edifício. O mesmo bônus não se acumula. |
+| Militar | Quartel para recrutar tropas. |
 | Expansão | Posto avançado, mercado e estrada. O mercado vende 50 recursos por 75 moedas. Cada trecho de estrada aumenta a velocidade de passagem em 40%. |
 
 O posto deve ficar nos últimos 40 studs do lado interno da fronteira. Ao ser concluído, incorpora um círculo de 96 studs de raio, revela terreno e recebe cargas. Cada nação aceita até oito postos. O servidor protege as regiões das outras capitais, inclusive os pontos de início ainda livres. As três pontes sobre o rio são passagens descobertas durante a exploração.
 
 ## Estrutura
 
-- `src/server` mantém o mapa, rotas, economia, limites, visibilidade e contatos. A simulação usa passos de 100 ms. O servidor envia atualizações individuais a cada 200 ms e, entre elas, posições intermediárias das unidades próprias em movimento. Setores de relevo são enviados uma vez por descoberta.
+- `src/server` mantém o mapa, rotas, economia, combate, limites, visibilidade e contatos. A simulação usa passos de 100 ms. O servidor envia atualizações individuais a cada 200 ms e, entre elas, posições intermediárias das unidades próprias em movimento. Setores de relevo são enviados uma vez por descoberta.
 - `src/shared` reúne câmera, dimensões, custos e validação geométrica. A interface também usa as regras para prever erros de posicionamento.
 - `src/client` ajusta a câmera estratégica da 0.0.2, recebe ordens de toque ou mouse, monta o terreno local e desenha personagens R6, ferramentas, construções e HUD. As roupas e os edifícios usam materiais nativos, acessórios e geometria procedural. Os efeitos de trabalho e a interpolação rodam no cliente.
 
-## Modelos de vegetação
+## Modelos do vale e das tropas
 
-O [conjunto do vale](assets/NaturePreview.png) tem quatro árvores, dois afloramentos e cinco plantas. As 11 malhas usam a mesma textura de 1024 × 1024. A [prévia aérea](assets/GrovePreview.png) foi renderizada no Blender com o ângulo da câmera inicial e o espaçamento do mapa. A luz e o terreno no Roblox podem diferir.
+O [conjunto do vale](assets/NaturePreview.png) tem quatro árvores, dois afloramentos e cinco plantas. O [conjunto de campo](assets/FieldPreview.png) acrescenta um cavalo, um cervo, uma lebre e um canhão com peças móveis. As 21 malhas usam a mesma textura de 1024 × 1024. A [prévia aérea](assets/GrovePreview.png) foi renderizada no Blender com o ângulo da câmera inicial e o espaçamento do mapa. A luz e o terreno no Roblox podem diferir.
 
-O servidor carrega o modelo aprovado `126343816324244` em `WoodlandLoader`. O cliente escolhe a espécie pela posição e pelo identificador do recurso. Apenas madeira e pedra recebem toques. Se a importação atrasar, marcadores temporários permitem coletar e são trocados pelas malhas quando chegam.
+O servidor carrega o modelo aprovado `103514898082480` em `WoodlandLoader`. O cliente escolhe a espécie pela posição e pelo identificador do recurso. Na vegetação e nos afloramentos, apenas madeira e pedra recebem toques. Se a importação atrasar, marcadores temporários permitem coletar e são trocados pelas malhas quando chegam.
 
 Para recriar os arquivos no Blender 4.3, execute os comandos a seguir.
 
@@ -68,6 +87,8 @@ Da raiz do repositório, execute os comandos abaixo com Python 3.10+, Luau CLI e
 
 ```sh
 python3 tests/woodland.py
+luau tests/battle.luau
+luau tests/worlds.luau
 luau tests/check.luau
 luau tests/controls.luau
 luau tests/crossings.luau

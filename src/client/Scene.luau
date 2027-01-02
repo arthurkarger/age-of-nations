@@ -1,6 +1,7 @@
 local R = require(game.ReplicatedStorage.Shared.Rules)
 local Art = require(script.Parent.Art)
 local Motion = require(script.Parent.Motion)
+local FX = require(script.Parent.BattleFX)
 local People = require(script.Parent.People)
 local Architecture = require(script.Parent.Architecture)
 local Land = require(script.Parent.Landscape)
@@ -109,6 +110,7 @@ function S.update(packet)
         Motion.push(obj.track, packet.time, u.x, y, u.z, u.yaw, u.action)
         obj.elevation, obj.u = y, u
         obj.own = u.owner == packet.nation.id
+        FX.health(obj, u, obj.own, obj.mark ~= nil)
     end
     spacing(packet.units)
     for _, b in packet.buildings do
@@ -150,6 +152,10 @@ function S.update(packet)
             end
         end
         S.buildings[b.id].b = b
+        FX.health(S.buildings[b.id], b, b.owner == packet.nation.id, false)
+    end
+    for _, shot in packet.shots or {} do
+        FX.fire(guides, S.units, shot, Land.height)
     end
     removeMissing(S.units, live)
     removeMissing(S.buildings, live)
@@ -165,6 +171,7 @@ highlight.Enabled = false
 highlight.Parent = guides
 local clock = 0
 function S.draw(dt, ids, selected)
+    FX.draw(guides, dt)
     local total = workspace.CurrentCamera.Focus.Position
     clock += dt
     local tickIdle = clock >= 0.12
@@ -206,7 +213,13 @@ function S.draw(dt, ids, selected)
         if obj.idle then
             obj.idle.Enabled = obj.own and not ids[id] and action == "idle" and u.action == "idle"
         end
-        if tickIdle or action ~= "idle" or obj.last ~= action or obj.blend > 0.01 then
+        if
+            tickIdle
+            or action ~= "idle"
+            or obj.last ~= action
+            or obj.blend > 0.01
+            or (obj.fired and os.clock() - obj.fired < 1.52)
+        then
             local distance = math.sqrt((last.X - x) ^ 2 + (last.Z - z) ^ 2)
             obj.phase += math.min(2, distance) * 0.87
             local walking = if action == "walk" and distance > 0.001 then 1 else 0
@@ -220,7 +233,7 @@ function S.draw(dt, ids, selected)
                 local beacon = Instance.new("BillboardGui")
                 beacon.Name = "Selected"
                 beacon.Size = UDim2.fromOffset(13, 13)
-                beacon.StudsOffsetWorldSpace = V(0, 8.6, 0)
+                beacon.StudsOffsetWorldSpace = V(0, if u.kind == "cavalry" then 13.6 elseif u.hp then 11 else 8.6, 0)
                 beacon.AlwaysOnTop = true
                 beacon.Active = false
                 beacon.Parent = obj.mark
@@ -315,9 +328,18 @@ sound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
 sound.Volume = 0.13
 sound.PlaybackSpeed = 1.24
 sound.Parent = game:GetService("SoundService")
-function S.ping(x, z)
-    local marker =
-        Art.post(guides, "Destino", x, Land.height(x, z) + 0.3, z, 5, 0.18, "FFE4A6", Enum.Material.Neon)
+function S.ping(x, z, enemy)
+    local marker = Art.post(
+        guides,
+        "Destino",
+        x,
+        Land.height(x, z) + 0.3,
+        z,
+        5,
+        0.18,
+        if enemy then "EA6B4D" else "FFE4A6",
+        Enum.Material.Neon
+    )
     marker.CastShadow = false
     game:GetService("TweenService")
         :Create(marker, TweenInfo.new(0.7), { Transparency = 1, Size = V(0.18, 13, 13) })

@@ -3,17 +3,20 @@ local Atlas = require(if script then script.Parent.Atlas else "./Atlas")
 local Routes = require(if script then script.Parent.Routes else "./Routes")
 local Vision = require(if script then script.Parent.Vision else "./Vision")
 local D = require(if script then script.Parent.Development else "./Development")
+local Combat = require(if script then script.Parent.Combat else "./Combat")
 local Sim = {}
 Sim.__index = Sim
 Sim.snapshot = Vision.snapshot
 
-function Sim.new(random)
+function Sim.new(random, seed)
     return setmetatable({
-        map = Atlas.new(),
+        map = Atlas.new(seed or (random and random:NextInteger(1, 10000000))),
         random = random,
         players = {},
         time = 0,
         serial = 0,
+        shots = {},
+        shotId = 0,
         revisions = {},
         reserved = {},
         roads = {},
@@ -31,6 +34,8 @@ local function unit(sim, n, kind, x, z)
         z = z,
         kind = kind,
         action = "idle",
+        owner = n.id,
+        hp = R.jobs[kind].hp,
         load = 0,
         orders = {},
         yaw = math.pi,
@@ -47,6 +52,8 @@ local function structure(sim, n, kind, x, z, rot, progress, level)
         z = z,
         rot = rot,
         progress = progress,
+        hp = R.houses[kind].hp,
+        queue = if kind == "barracks" then {} else nil,
         owner = n.id,
         y = level or 0,
     }
@@ -64,14 +71,14 @@ function Sim:found(id, leader, name, flag, culture)
         end
     end
     local available = {}
-    for i = 1, #Atlas.seats do
+    for i = 1, #self.map.seats do
         if not self.reserved[i] then
             table.insert(available, i)
         end
     end
     local index = if self.random and #available > 1 then self.random:NextInteger(1, #available) else 1
     local seat = available[index]
-    local at = seat and Atlas.seats[seat]
+    local at = seat and self.map.seats[seat]
     if not at then
         return nil, "Os seis territórios deste servidor estão ocupados."
     end
@@ -117,7 +124,16 @@ function Sim:remove(id)
         return
     end
     self.reserved[p.seat] = false
+    -- Invalidate references in other players' queued orders even on a fast rejoin.
+    for _, u in p.units do
+        if u.hp then
+            u.hp = 0
+        end
+    end
     for _, b in p.buildings do
+        if b.hp then
+            b.hp = 0
+        end
         Routes.reserve(self.map.blocked, b, nil)
     end
     D.remove(self, p)
@@ -130,6 +146,7 @@ end
 
 local function stop(u)
     u.action, u.clock = "idle", 0
+    u.auto, u.attackTime, u.repath = nil, nil, nil
     u.path, u.goal, u.job, u.target, u.resume = nil, nil, nil, nil, nil
 end
 local function walk(sim, u, job, x, z, target)
@@ -264,7 +281,10 @@ local function submit(sim, n, u, job, append, fromQueue)
     end
     stop(u)
     local b = job.object
-    if job.op == "move" then
+    if job.op == "attack" then
+        u.job, u.target = "attack", b
+        return true
+    elseif job.op == "move" then
         return walk(sim, u, "move", job.x, job.z)
     elseif job.op == "gather" then
         return work(sim, n, u, b)
@@ -292,10 +312,18 @@ function Sim:order(n, o)
         if not cost then
             return "Unidade inválida."
         end
-        if #n.units + #n.queue >= n.cap then
+        local queue = n.queue
+        if cost.hp then
+            local b = building(n, o.id)
+            if not b or b.kind ~= "barracks" or b.progress ~= 1 then
+                return "Selecione um quartel concluído da sua nação."
+            end
+            queue = b.queue
+        end
+        if #n.units + Combat.reserved(n) >= n.cap then
             return "Sem vagas. Construa uma casa."
         end
-        if #n.queue >= 5 then
+        if #queue >= 5 then
             return "Fila de recrutamento cheia."
         end
         if n.cash < cost.cash or n.food < cost.food then
@@ -303,10 +331,18 @@ function Sim:order(n, o)
         end
         n.cash -= cost.cash
         n.food -= cost.food
-        table.insert(n.queue, { kind = k, time = cost.seconds })
+        table.insert(queue, { kind = k, time = cost.seconds })
         return nil
     end
-    local list = selected(n, o.ids, o.op ~= "move" and o.op ~= "stop")
+    local combatOrder = o.op == "attack" or o.op == "drill"
+    local list = selected(n, o.ids, not combatOrder and o.op ~= "move" and o.op ~= "stop")
+    if combatOrder then
+        for j = #list, 1, -1 do
+            if not list[j].hp then
+                table.remove(list, j)
+            end
+        end
+    end
     if #list == 0 then
         return "Selecione uma unidade adequada."
     end
@@ -318,7 +354,28 @@ function Sim:order(n, o)
             end
         end
     end
-    if o.op == "stop" then
+    if combatOrder then
+        local target
+        if
+            o.op == "drill"
+            and number(o.x)
+            and number(o.z)
+            and n.view[R.tile(o.x, o.z)]
+            and not self.map.blocked[R.cell(o.x, o.z)]
+        then
+            target = { kind = "drill", x = o.x, z = o.z }
+        elseif o.op == "attack" then
+            target = Combat.target(self, n, o.id)
+        end
+        if not target then
+            return if o.op == "drill"
+                then "Escolha um chão livre e visível."
+                else "Escolha uma tropa ou um quartel inimigo à vista."
+        end
+        for _, u in list do
+            submit(self, n, u, { op = "attack", object = target }, append)
+        end
+    elseif o.op == "stop" then
         for _, u in list do
             table.clear(u.orders)
             stop(u)
@@ -327,7 +384,16 @@ function Sim:order(n, o)
         if #list == 1 then
             submit(self, n, list[1], { op = "move", x = o.x, z = o.z }, append)
         else
-            local paths = Routes.group(self.map.blocked, list, o.x, o.z)
+            local formation
+            if type(o.formation) == "number" and R.formations[o.formation] then
+                for _, u in list do
+                    if u.hp then
+                        formation = o.formation
+                        break
+                    end
+                end
+            end
+            local paths = Routes.group(self.map.blocked, list, o.x, o.z, formation)
             for _, u in list do
                 local path = paths[u.id]
                 local x, z = path.x or o.x, path.z or o.z
@@ -357,14 +423,7 @@ function Sim:order(n, o)
             submit(self, n, u, { op = "assist", object = b }, append)
         end
     elseif o.op == "build" and validKind(k, R.houses) and k ~= "hall" then
-        if
-            not number(o.x)
-            or not number(o.z)
-            or not number(o.rot)
-            or o.rot % 1 ~= 0
-            or o.rot < 0
-            or o.rot > 3
-        then
+        if not number(o.x) or not number(o.z) or not number(o.rot) or o.rot % 1 ~= 0 or o.rot < 0 or o.rot > 3 then
             return "Posição inválida."
         end
         local x, z = R.snap(o.x), R.snap(o.z)
@@ -401,18 +460,34 @@ function Sim:order(n, o)
     end
     return nil
 end
-local function recruit(sim, n)
-    local used = {}
-    for _, u in n.units do
-        used[R.cell(u.x, u.z)] = true
+local function recruit(sim, n, base, queue, dt)
+    local q = queue[1]
+    if not q then
+        return
     end
-    for ring = 2, 12 do
-        for col = -ring, ring do
-            local x, z = n.x + col * 8 + 4, n.z + ring * 8 + 4
-            local i = R.cell(x, z)
-            if not sim.map.blocked[i] and not used[i] then
-                unit(sim, n, table.remove(n.queue, 1).kind, x, z)
-                return
+    q.time = math.max(0, q.time - dt)
+    if q.time > 1e-6 then
+        return
+    end
+    local used = {}
+    for _, p in sim.players do
+        for _, u in p.units do
+            used[R.cell(u.x, u.z)] = true
+        end
+    end
+    local w, d = R.dimension(base.kind or "hall", base.rot or 0)
+    for ring = 1, 12 do
+        for col = -ring, ring - 1 do
+            for _, pair in { { col, ring }, { col, -ring - 1 }, { ring, col }, { -ring - 1, col } } do
+                local x, z = base.x + pair[1] * 8 + 4, base.z + pair[2] * 8 + 4
+                local i = R.cell(x, z)
+                if math.abs(x - base.x) <= w * 0.5 and math.abs(z - base.z) <= d * 0.5 then
+                    continue
+                end
+                if math.abs(x) < R.half and math.abs(z) < R.half and not sim.map.blocked[i] and not used[i] then
+                    unit(sim, n, table.remove(queue, 1).kind, x, z)
+                    return
+                end
             end
         end
     end
@@ -439,7 +514,11 @@ local function advance(sim, u, dt)
             end
         end
         if not i then
-            walk(sim, u, u.job, u.goal[1], u.goal[2], u.target)
+            if u.job == "attack" then
+                u.path = nil
+            else
+                walk(sim, u, u.job, u.goal[1], u.goal[2], u.target)
+            end
             return
         end
         local dx, dz = x - u.x, z - u.z
@@ -460,6 +539,10 @@ local function advance(sim, u, dt)
         end
     end
     u.path = nil
+    if u.job == "attack" then
+        u.action = "idle"
+        return
+    end
     if u.job == "move" then
         stop(u)
         return
@@ -468,6 +551,10 @@ local function advance(sim, u, dt)
     u.yaw = math.atan2(u.x - u.target.x, u.z - u.target.z)
 end
 local function update(sim, n, u, dt)
+    if u.hp and (u.job == "attack" or (not u.job and #u.orders == 0)) then
+        Combat.update(sim, n, u, stop, advance, dt)
+        return
+    end
     if u.path then
         advance(sim, u, dt)
         return
@@ -528,13 +615,13 @@ function Sim:step(dt)
         return
     end
     self.time += dt
+    Combat.begin(self)
     for _, n in self.players do
         D.tick(n, dt)
-        local q = n.queue[1]
-        if q then
-            q.time -= dt
-            if q.time <= 0 then
-                recruit(self, n)
+        recruit(self, n, n, n.queue, dt)
+        for _, b in n.buildings do
+            if b.queue and b.progress == 1 then
+                recruit(self, n, b, b.queue, dt)
             end
         end
         for _, u in n.units do
@@ -544,5 +631,6 @@ function Sim:step(dt)
             end
         end
     end
+    Combat.finish(self)
 end
 return Sim

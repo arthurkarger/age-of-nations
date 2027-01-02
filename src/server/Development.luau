@@ -1,5 +1,4 @@
 local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../shared/Rules")
-local Atlas = require(if script then script.Parent.Atlas else "./Atlas")
 local D = {}
 
 function D.site(sim, n, kind, x, z, rot)
@@ -14,7 +13,7 @@ function D.site(sim, n, kind, x, z, rot)
     end
     if kind == "post" then
         -- Reserve unused starting areas too, so late joiners always have a capital.
-        for seat, pos in Atlas.seats do
+        for seat, pos in sim.map.seats do
             if seat ~= n.seat and R.dist(x, z, pos[1], pos[2]) < (R.radius + R.outpostRadius) ^ 2 then
                 return "Região reservada. Escolha outra direção."
             end
@@ -104,8 +103,13 @@ function D.budget(n)
     end
     local income = #n.units * R.taxRates[n.rate].coins
     local food = math.ceil(#n.units / 3)
-    return { rate = n.rate, income = income * 6, expense = upkeep * 6, net = (income - upkeep) * 6, food = food
-        * 6 }
+    return {
+        rate = n.rate,
+        income = income * 6,
+        expense = upkeep * 6,
+        net = (income - upkeep) * 6,
+        food = food * 6,
+    }
 end
 function D.tick(n, dt)
     -- Accrue revenue continuously so a last-second tax change only applies

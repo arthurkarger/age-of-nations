@@ -1,8 +1,8 @@
 -- Vale dos Três Vaus. No spawn locations, terrain or resource instances replicate at startup.
 local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../shared/Rules")
 local A = {}
-A.seats = { { -688, -624 }, { 680, 624 }, { -672, 624 }, { 696, -632 }, { -480, 0 }, { 488, 8 } }
-local peaks = {
+local anchors = { { -688, -624 }, { 680, 624 }, { -672, 624 }, { 696, -632 }, { -480, 0 }, { 488, 8 } }
+local ridges = {
     { -310, -820, 210, 170, 39 },
     { -465, -920, 183, 159, 31 },
     { 310, -400, 140, 210, 31 },
@@ -15,31 +15,79 @@ local peaks = {
     { 876, -121, 158, 188, 37 },
     { -73, 564, 110, 111, 26 },
 }
-local function ground(x, z)
+-- Keep the seed private. A common set of ford locations lets both sides
+-- validate bridge placement without sending the river or starting positions.
+local function layout(seed)
+    local state = seed
+    local function draw(a, b)
+        state = state * 48271 % 2147483647
+        return a + math.floor(state / 2147483647 * (b - a + 1))
+    end
+    local world =
+        { seats = {}, peaks = {}, lakes = {}, phase = draw(1, 4000) / 100, bend = draw(-98, 98), width = draw(27, 38) }
+    for _, p in anchors do
+        table.insert(world.seats, { p[1] + 8 * draw(-9, 9), p[2] + 8 * draw(-9, 9) })
+    end
+    for _, p in ridges do
+        local cx, cz = p[1] + draw(-125, 125), p[2] + draw(-120, 120)
+        local angle = draw(1, 628) / 100
+        for j = -1, 1 do
+            table.insert(
+                world.peaks,
+                {
+                    cx + math.cos(angle) * j * 78,
+                    cz + math.sin(angle) * j * 78,
+                    p[3] * draw(64, 105) / 100,
+                    p[4] * draw(66, 106) / 100,
+                    p[5] + draw(-6, 10) - math.abs(j) * 6,
+                }
+            )
+        end
+    end
+    for _, sign in { -1, 1 } do
+        table.insert(world.lakes, { sign * draw(518, 838), -sign * draw(230, 380), draw(78, 135), draw(79, 126) })
+        table.insert(world.lakes, { sign * draw(354, 722), sign * draw(787, 915), draw(62, 101), draw(52, 88) })
+    end
+    return world
+end
+local function ground(world, x, z)
     local nearest = math.huge
-    for _, p in A.seats do
+    for _, p in world.seats do
         nearest = math.min(nearest, R.dist(x, z, p[1], p[2]))
     end
     if nearest < 134 ^ 2 then
         return 0
     end
     local k = math.clamp((math.sqrt(nearest) - 134) / 57, 0, 1)
-    local noise = math.noise(x / 80, z / 80, 0.31)
-    local bank = math.abs(x - 96 * math.sin(z / 202) - 46 * math.sin(z / 94)) - 34 + noise * 13
-    bank = math.min(
-        bank,
-        math.sqrt(R.dist(x, z, -693, 307)) - 102 + noise * 18,
-        math.sqrt(R.dist(x, z, 662, -302)) - 110 + noise * 19
-    )
+    local noise = math.noise(x / 80, z / 80, world.phase)
+    local pass = math.min(math.abs(z - 8), math.abs(z + 536), math.abs(z - 536))
+    local twist = math.clamp((pass - 24) / 145, 0, 1)
+    local channel = 96 * math.sin(z / 202)
+        + 46 * math.sin(z / 94)
+        + twist * (world.bend * math.sin(z / 162 + world.phase) + 33 * math.sin(z / 76 + world.phase))
+    local bank = math.abs(x - channel) - world.width + noise * 14
+    for _, lake in world.lakes do
+        local dx, dz = (x - lake[1]) / lake[3], (z - lake[2]) / lake[4]
+        bank = math.min(bank, (math.sqrt(dx * dx + dz * dz) - 1) * 92 + noise * 25)
+    end
     local y = math.min(0, (bank - 14) * 0.39)
     if bank > 19 then
         local rise = 0
-        for _, p in peaks do
+        for _, p in world.peaks do
+            if math.abs(x - p[1]) > p[3] or math.abs(z - p[2]) > p[4] then
+                continue
+            end
             local a, b = (x - p[1]) / p[3], (z - p[2]) / p[4]
             rise = math.max(rise, (1 - math.sqrt(a * a + b * b)) * p[5])
         end
-        y = (rise * (1 + noise * 0.44) + math.noise(x / 117, z / 117, 1.7) * 7 + math.abs(noise) * 5)
+        y = (rise * (1 + noise * 0.44) + math.noise(x / 117, z / 117, world.phase + 13) * 5 + math.abs(noise) * 5)
             * math.min(1, (bank - 19) / 28)
+    end
+    -- Broad valleys meet every bridge. A winding north/south trail on
+    -- each bank stays free even when a ridge crosses a pass.
+    local trail = math.abs(math.abs(x) - 338 - 22 * math.sin(z / 98 + world.phase))
+    if bank > 14 then
+        y = math.min(y, 4 + math.max(0, math.min(trail, pass) - 24) * 0.57)
     end
     for _, b in R.bridges do
         local edge = math.max(math.abs(z - b.z) - 8, math.abs(x - b.x) - 64, 0)
@@ -51,21 +99,25 @@ local function ground(x, z)
     return math.clamp(math.round(y * k), -13, 46)
 end
 -- One character per 4-stud voxel column, cached and sent once per discovery.
-local function sector(index)
+local function sector(world, index)
     local x, z = R.origin(index)
     local data = {}
     for j = 2, 30, 4 do
         for i = 2, 30, 4 do
-            table.insert(data, string.char(64 + ground(x + i, z + j)))
+            table.insert(data, string.char(64 + ground(world, x + i, z + j)))
         end
     end
     return table.concat(data)
 end
 
-function A.new()
-    local map = { sectors = {}, blocked = {}, nodes = {}, groups = {} }
+local function generate(seed)
+    local world = layout(seed)
+    local map = { seats = world.seats, biomes = {}, sectors = {}, blocked = {}, nodes = {}, groups = {} }
     for t = 1, R.tiles ^ 2 do
-        map.sectors[t] = sector(t)
+        map.sectors[t] = sector(world, t)
+        local x, z = R.origin(t)
+        local climate = math.noise((x + 16) / 407, (z + 16) / 407, world.phase + 33) - z / 2900
+        map.biomes[t] = if climate > 0.21 then "taiga" elseif climate < -0.2 then "steppe" else "prairie"
         map.groups[t] = {}
     end
     local function resource(i, kind)
@@ -92,7 +144,7 @@ function A.new()
         end
     end
     -- Equal access to wood and stone at all six starts. Leave two open axes.
-    for _, s in A.seats do
+    for _, s in world.seats do
         for _, o in
             {
                 { -44, -20 },
@@ -150,21 +202,34 @@ function A.new()
             resource(R.cell(s[1] + o[1], s[2] + o[2]), o[3] or "tree")
         end
     end
-    local seed = 173
+    local scatter = seed
     for i = 1, R.side ^ 2 do
         local x, z = R.coords(i)
         local near = false
-        for _, p in A.seats do
+        for _, p in world.seats do
             if R.dist(x, z, p[1], p[2]) < 151 ^ 2 then
                 near = true
                 break
             end
         end
-        seed = seed * 48271 % 2147483647
-        local chance = seed / 2147483647
-        if not near and not map.blocked[i] and math.abs(z) > 25 and math.abs(math.abs(z) - 540) > 19 then
-            local forest = math.noise(x / 116, z / 116, 0.67) + math.noise(x / 55, z / 55, 3) * 0.24
-            if (forest > 0.16 and chance < 0.48) or chance < 0.013 then
+        scatter = scatter * 48271 % 2147483647
+        local chance = scatter / 2147483647
+        if
+            not near
+            and not map.blocked[i]
+            and math.abs(z - 8) > 23
+            and math.abs(math.abs(z) - 536) > 23
+            and math.abs(math.abs(x) - 338 - 22 * math.sin(z / 98 + world.phase)) > 19
+        then
+            local biome = map.biomes[R.tile(x, z)]
+            local line = if biome == "taiga" then 0.075 elseif biome == "steppe" then 0.30 else 0.155
+            local forest = math.noise(x / 118, z / 118, world.phase) + 0.36 * math.noise(
+                x / 48,
+                z / 48,
+                world.phase + 7
+            )
+            local density = math.clamp(0.28 + (forest - line) * 1.6, 0.28, 0.78)
+            if (forest > line and chance < density) or chance < 0.014 then
                 resource(i, "tree")
             elseif chance > 0.987 then
                 resource(i, "rock")
@@ -172,5 +237,49 @@ function A.new()
         end
     end
     return map
+end
+-- Verify connectivity after resources have become obstacles. Do not rely
+-- on the noise parameters alone to guarantee a route between all six starts.
+local function connected(map)
+    local first = map.seats[1]
+    local start = R.cell(first[1], first[2] + 20)
+    local seen, open = { [start] = true }, { start }
+    local remaining = {}
+    for _, p in map.seats do
+        remaining[R.cell(p[1], p[2] + 20)] = true
+    end
+    local head = 1
+    while head <= #open do
+        local i = open[head]
+        head += 1
+        remaining[i] = nil
+        if not next(remaining) then
+            return true
+        end
+        for _, j in { i - 1, i + 1, i - R.side, i + R.side } do
+            if
+                j > 0
+                and j <= R.side ^ 2
+                and not seen[j]
+                and not map.blocked[j]
+                and math.abs((i - 1) % R.side - (j - 1) % R.side) <= 1
+            then
+                seen[j] = true
+                table.insert(open, j)
+            end
+        end
+    end
+    return false
+end
+function A.new(seed)
+    seed = seed or 173
+    for _ = 1, 3 do
+        local map = generate(seed)
+        if connected(map) then
+            return map
+        end
+        seed = seed * 16807 % 2147483647
+    end
+    return generate(173)
 end
 return A

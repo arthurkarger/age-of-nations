@@ -3,7 +3,7 @@
 local Storage = game:GetService("ReplicatedStorage")
 local Insert = game:GetService("InsertService")
 local dimensions = require(Storage.Shared.Woodland)
-local ASSET = 126343816324244
+local ASSET = 103514898082480
 
 local function identify(part, container)
     local current = part

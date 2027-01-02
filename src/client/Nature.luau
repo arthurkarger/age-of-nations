@@ -49,14 +49,44 @@ local function plant(model, key, base, k, detail)
     mesh.CanQuery = not detail
     mesh.CastShadow = not detail
     if not mesh:GetAttribute("HasSurface") and mesh.TextureID == "" then
-        mesh.Color = A.C(if key == "granite" or key == "slate" then "9C998F" else "627C49")
+        local plain = {
+            horse = "905134",
+            horsefore = "75432D",
+            horsehind = "75432D",
+            stag = "B18252",
+            staghind = "97643E",
+            stagfore = "97643E",
+            hare = "AF8658",
+            bronze = "CD994C",
+            wheel = "52402E",
+            carriage = "7A4C38",
+            granite = "9C998F",
+            slate = "92989B",
+        }
+        mesh.Color = A.C(plain[key] or "627C49")
     end
     mesh.Parent = model
+    return mesh
 end
 
-local function species(n, roll)
+function Nature.part(model, key, k)
+    if not Nature.ready() or not templates[key] then
+        return nil
+    end
+    local part = plant(model, key, CFrame.identity, k, true)
+    part.CastShadow = true
+    return { mesh = part, rest = part.CFrame }
+end
+
+local function species(n, roll, biome)
     if n.kind == "rock" then
         return if roll < 0.56 then "granite" else "slate"
+    end
+    if biome == "taiga" and roll < 0.72 then
+        return "pine"
+    end
+    if biome == "steppe" then
+        return if roll < 0.58 then "elm" elseif roll < 0.85 then "poplar" else "oak"
     end
     local cool = math.noise(n.x / 128, n.z / 128, 0.57)
     if roll < math.clamp(0.2 + cool * 0.6, 0.07, 0.66) then
@@ -95,11 +125,11 @@ local function supplyMarker(m, tree)
     end
 end
 
-function Nature.make(n, y)
+function Nature.make(n, y, biome)
     local model = A.model(n.kind)
     local rng = Random.new(n.id)
     local tree = n.kind == "tree"
-    local key = species(n, rng:NextNumber())
+    local key = species(n, rng:NextNumber(), biome)
     if not templates[key] then
         for _, other in (if tree then trees else rocks) do
             if templates[other] then
@@ -112,7 +142,12 @@ function Nature.make(n, y)
     local sway
     if templates[key] then
         local k = if tree then rng:NextNumber(0.82, 1.05) else rng:NextNumber(0.94, 1.12)
-        plant(model, key, CFrame.identity, k, false)
+        local part = plant(model, key, CFrame.identity, k, false)
+        if tree and biome == "steppe" then
+            part.Color = A.C("FFDC9C")
+        elseif tree and biome == "taiga" then
+            part.Color = A.C("E3F2FF")
+        end
         if tree then
             sway = root
         end
@@ -125,7 +160,7 @@ function Nature.make(n, y)
 end
 
 -- Small, deterministic patches in the grass, with open paths and a clear plaza.
-function Nature.scatter(id, ox, oz, height, originX, originZ)
+function Nature.scatter(id, ox, oz, height, originX, originZ, biome)
     local m = A.model("Sub-bosque")
     local rng = Random.new(73001 + id)
     for i = 1, 3 do
@@ -146,6 +181,10 @@ function Nature.scatter(id, ox, oz, height, originX, originZ)
         local key
         if y < -1.2 then
             key = "reeds"
+        elseif biome == "steppe" then
+            key = if i == 1 and patch > 0.1 then "bloom" else "meadow"
+        elseif biome == "taiga" and i == 1 then
+            key = "fern"
         elseif i == 1 and patch > 0.19 then
             key = "heather"
         elseif i == 1 and patch < -0.11 then

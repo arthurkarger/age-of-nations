@@ -1,10 +1,11 @@
 local R = require(game.ReplicatedStorage.Shared.Rules)
 local A = require(script.Parent.Art)
 local Nature = require(script.Parent.Nature)
+local Wildlife = require(script.Parent.Wildlife)
 local Frontier = require(script.Parent.Frontier)
 local M, C, F, T, V = Enum.Material, A.C, CFrame.new, CFrame.Angles, Vector3.new
 local land = workspace.Terrain
-local L = { data = {}, seen = {}, nodes = {}, resources = {}, props = {}, colors = {} }
+local L = { data = {}, biomes = {}, seen = {}, nodes = {}, resources = {}, props = {}, colors = {} }
 local scenery = Instance.new("Folder")
 scenery.Name = "Vale dos Três Vaus"
 scenery.Parent = workspace
@@ -111,6 +112,9 @@ function L.init()
     land.WaterWaveSpeed = 9
     for mat, hex in
         {
+            [M.Mud] = "685742",
+            [M.Salt] = "D8CB9D",
+            [M.Snow] = "DCE1D9",
             [M.Grass] = "829B60",
             [M.Ground] = "AB8554",
             [M.LeafyGrass] = "708B50",
@@ -124,18 +128,8 @@ function L.init()
     end
     for x = -1, 1 do
         for z = -1, 1 do
-            local p = A.block(
-                scenery,
-                "Terra incognita",
-                x * 2048,
-                -18,
-                z * 2048,
-                2048,
-                2,
-                2048,
-                "152530",
-                M.SmoothPlastic
-            )
+            local p =
+                A.block(scenery, "Terra incognita", x * 2048, -18, z * 2048, 2048, 2, 2048, "152530", M.SmoothPlastic)
             p.CastShadow = false
         end
     end
@@ -146,6 +140,7 @@ local function paint(id)
     local data = L.data[id]
     local x, z = R.origin(id)
     local lit = L.seen[id]
+    local biome = L.biomes[id]
     local maxY = 0
     for j = 1, 64 do
         maxY = math.max(maxY, data:byte(j) - 64)
@@ -169,7 +164,13 @@ local function paint(id)
                 or (trackB < 4.7 + noise * 2 and math.abs(dz) < 89)
                 or (dx * dx + dz * dz < (21 + noise * 3) ^ 2)
             local mat
-            if not lit then
+            local px, pz = x + i * 4 - 2, z + k * 4 - 2
+            local sight = Frontier.cover(L.seen, px, pz) + noise * 0.08
+            if Frontier.cover(L.data, px, pz) < 0.60 + grit * 0.08 then
+                mat = M.Basalt
+            elseif lit and sight < 0.61 then
+                mat = M.Slate
+            elseif not lit then
                 mat = if h > 9 or h <= -4 then M.Basalt else M.Slate
             elseif path then
                 if dx * dx + dz * dz < 17 ^ 2 then
@@ -183,6 +184,10 @@ local function paint(id)
                 mat = if h > 32 then M.Snow else M.Rock
             elseif h <= -2 then
                 mat = M.Sand
+            elseif biome == "taiga" and noise + grit * 0.33 > -0.11 then
+                mat = if h > 7 then M.Snow elseif grit < -0.32 then M.Mud else M.LeafyGrass
+            elseif biome == "steppe" and noise + grit * 0.25 < 0.21 then
+                mat = if grit < -0.37 then M.Sand elseif noise > -0.12 then M.Ground else M.Salt
             elseif noise + grit * 0.34 > 0.21 then
                 mat = M.LeafyGrass
             elseif noise < -0.41 then
@@ -205,7 +210,14 @@ local function paint(id)
     end
     land:WriteVoxels(Region3.new(V(x, -16, z), V(x + 32, levels * 4 - 16, z + 32)), 4, materials, occupancy)
     local center = data:byte(28) - 64
-    L.colors[id] = C(if center <= -4 then "397B90" elseif center > 11 then "A59E8E" else "788C54")
+    L.colors[id] = C(
+        if center <= -4
+            then "397B90"
+            elseif center > 11 then "A59E8E"
+            elseif biome == "taiga" then "477060"
+            elseif biome == "steppe" then "B49C61"
+            else "788C54"
+    )
 end
 local details = {}
 local function removeDetail(t)
@@ -216,7 +228,7 @@ local function removeDetail(t)
 end
 local markerDeadline
 local function spawnResource(n, ready)
-    local model, root = Nature.make(n, L.height(n.x, n.z))
+    local model, root = Nature.make(n, L.height(n.x, n.z), L.biomes[R.tile(n.x, n.z)])
     local previous = L.props[n.id]
     if previous then
         previous:Destroy()
@@ -241,6 +253,7 @@ local windTime = 0
 function L.breeze(dt, focus)
     windTime += dt
     if windTime < 0.1 then
+        Wildlife.draw(L)
         return
     end
     windTime = 0
@@ -259,11 +272,15 @@ function L.breeze(dt, focus)
         if distance > 210 ^ 2 then
             removeDetail(tile)
         elseif ready and not details[tile] and distance < 160 ^ 2 and budget > 0 then
-            details[tile] = Nature.scatter(tile, x, z, L.height, homeX, homeZ)
+            details[tile] = Nature.scatter(tile, x, z, L.height, homeX, homeZ, L.biomes[tile])
             details[tile].Parent = scenery
             budget -= 1
         end
     end
+    if ready then
+        Wildlife.step(L, scenery, focus, homeX, homeZ)
+    end
+    Wildlife.draw(L)
     local range = math.clamp(workspace.CurrentCamera.CFrame.Position.Y * 2.15, 225, 730)
     local t = os.clock()
     if wind and water then
@@ -293,14 +310,14 @@ end
 local borders = {}
 function L.update(s)
     homeX, homeZ = s.x, s.z
+    L.structures = s.buildings
     for _, v in s.terrain do
         L.data[v[1]] = v[2]
+        L.biomes[v[1]] = v[3]
     end
-    Frontier.update(scenery, L.data, s.terrain)
     for _, id in s.lit do
         L.seen[id] = true
         revealBridge(id)
-        paint(id)
     end
     for _, id in s.dim do
         L.seen[id] = nil
@@ -310,6 +327,9 @@ function L.update(s)
         end
         removeDetail(id)
         forget(id)
+    end
+    local dirty = Frontier.update(scenery, L.data, L.seen, s.lit, s.dim)
+    for id in dirty do
         paint(id)
     end
     local ready = Nature.ready()

@@ -1,5 +1,6 @@
 local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../shared/Rules")
 local D = require(if script then script.Parent.Development else "./Development")
+local Combat = require(if script then script.Parent.Combat else "./Combat")
 local V = {}
 local function reveal(view, x, z, r)
     for b = math.max(0, math.floor((z - r + R.half) / 32)), math.min(R.tiles - 1, math.floor((z + r + R.half) / 32)) do
@@ -39,7 +40,7 @@ function V.snapshot(sim, n)
         end
         if not n.explored[t] then
             n.explored[t] = true
-            table.insert(terrain, { t, sim.map.sectors[t] })
+            table.insert(terrain, { t, sim.map.sectors[t], sim.map.biomes[t] })
         end
         if not n.view[t] or n.revisions[t] ~= sim.revisions[t] then
             local changes = {}
@@ -75,6 +76,8 @@ function V.snapshot(sim, n)
         food = n.food,
         cap = n.cap,
         population = #n.units,
+        reserved = Combat.reserved(n),
+        shots = {},
         units = {},
         buildings = {},
         borders = {},
@@ -82,6 +85,12 @@ function V.snapshot(sim, n)
         queue = #n.queue,
         training = n.queue[1] and math.ceil(n.queue[1].time) or 0,
     }
+    for _, e in sim.shots do
+        if e.id > (n.lastShot or 0) and seen[R.tile(e.x, e.z)] and seen[R.tile(e.tx, e.tz)] then
+            table.insert(packet.shots, e)
+        end
+    end
+    n.lastShot = sim.shotId
     local borderChanged = not n.bordersReady or #lit > 0 or #dim > 0 or n.members ~= sim.boundaries
     n.bordersReady = true
     n.members = sim.boundaries
@@ -106,6 +115,8 @@ function V.snapshot(sim, n)
                     culture = p.culture,
                     action = u.action,
                     yaw = u.yaw,
+                    hp = u.hp,
+                    focus = if own and u.job == "attack" then u.target.id else nil,
                     queued = if own then #u.orders else nil,
                     carry = u.carry,
                     load = if own then u.load else nil,
@@ -121,6 +132,9 @@ function V.snapshot(sim, n)
                     x = b.x,
                     z = b.z,
                     rot = b.rot,
+                    hp = b.hp,
+                    queue = if own and b.queue then #b.queue else nil,
+                    training = if own and b.queue and b.queue[1] then math.ceil(b.queue[1].time) else nil,
                     y = b.y,
                     progress = math.floor(100 * b.progress),
                     flag = p.flag,
