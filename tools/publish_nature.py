@@ -79,8 +79,8 @@ def main():
     blob = MODEL.read_bytes()
     if not blob.startswith(b'glTF') or len(blob) > 20_000_000:
         raise SystemExit('Invalid GLB')
-    metadata = {'assetType': 'Model', 'displayName': 'Age of Nations - Flora do Vale',
-                'description': 'Vegetação e granito do Vale dos Três Vaus.',
+    metadata = {'assetType': 'Model', 'displayName': 'Age of Nations - Bosques e cavalaria',
+                'description': 'Modelos do vale, animais e equipamentos do Age of Nations.',
                 'creationContext': {'creator': {field: creator}}}
     boundary = secrets.token_hex(24)
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="request"\r\n'
@@ -96,7 +96,10 @@ def main():
     for _ in range(48):
         if op.get('done'):
             if 'error' in op:
-                raise SystemExit('Model import failed, code ' + str(op['error'].get('code')))
+                message = str(op['error'].get('message', '')).replace(key, '[redacted]')
+                message = re.sub(r'https?://\S+', '[link]', message)
+                raise SystemExit('Model import failed, code ' + str(op['error'].get('code')) + ' ' +
+                                 ' '.join(message.split())[:360])
             result = op['response']
             print('AON nature model ID', int(result['assetId']))
             print('Moderation', result.get('moderationResult', {}).get('moderationState', 'unknown'))
