@@ -1,167 +1,382 @@
-"""blender -b --factory-startup --python-exit-code 1 -P tools/nature_mesh.py"""
-from pathlib import Path
-from math import sin,cos,tau
+"""Blender 4.3: blender -b --factory-startup --python-exit-code 1 -P tools/nature_mesh.py"""
 import random
+import tempfile
+from math import sin, cos, tau
+from pathlib import Path
+
 import bpy
 import numpy as np
 from mathutils import Vector as V
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-root=Path(__file__).resolve().parents[1]
-random.seed(17)
-rng=np.random.default_rng(17)
-rand=random.uniform
-Z=V((0,0,1))
-def radial(a):
-    return V((cos(a),sin(a),0))
+root = Path(__file__).resolve().parents[1]
+rng = random.Random(283)
+rand = rng.uniform
+Z = V((0, 0, 1))
 
-# Author one UV atlas with bark ridges, mottled foliage and granite striations.
-colors="765037 466331 71933E 95AD4A 234D3D 376948 578953 83904A 625F5B 918D83 B5AD94 9CA674 659239 A4BA4F AB75C7 D8AC68".split()
-pixels=np.ones((512,512,4),np.float32)
-y,x=np.indices((128,128))/128
-for i,h in enumerate(colors):
-    rgb=np.array(list(bytes.fromhex(h)))/255
-    noise=sum(rng.normal(size=(n,n)).repeat(128//n,0).repeat(128//n,1)*0.049 for n in [8,16,32,64,128])
-    light=0.72+y*0.49+noise
-    if i==0:
-        light+=0.17*np.sin(93*x+2*np.sin(8*y+x*23))
-    elif 8<=i<=11:
-        light+=0.15*(np.sin(33*y+18*x+noise*4)>0.92)
-    else:
-        light+=0.09*np.sin(51*x+5*np.sin(y*36))
-    row,col=128*(i//4),128*(i%4)
-    pixels[row:row+128,col:col+128,:3]=np.clip(light[:,:,None]*rgb,0,1)
-img=bpy.data.images.new('Vale',512,512,alpha=False)
-img.pixels.foreach_set(pixels.ravel())
-img.filepath_raw=str(root.parent/'Vale.png')
-img.file_format='PNG'
-img.save()
-img.pack()
-mat=bpy.data.materials.new('Vale')
-mat.use_nodes=True
-node=mat.node_tree.nodes.new('ShaderNodeTexImage')
-node.image=img
-bs=mat.node_tree.nodes.get('Principled BSDF')
-mat.node_tree.links.new(node.outputs[0],bs.inputs['Base Color'])
-bs.inputs['Roughness'].default_value=0.92
-verts,faces,uv=[],[],[]
-def surface(rings,tile):
-    start=len(verts)
-    n=len(rings[0])
-    last=len(rings)-1
+
+def radial(a):
+    return V((cos(a), sin(a), 0))
+
+
+# Author directly in sRGB. Leaves get radial UVs, with a dark skirt and a
+# broad, warm sunlit centre. The perimeter guard leaves room for mipmaps.
+N = 256
+y, x = np.indices((N, N)) / (N - 1)
+noise_rng = np.random.default_rng(827)
+
+
+def noise(n):
+    grid = noise_rng.normal(size=(n + 1, n + 1))
+    u, v = x * (n - .01), y * (n - .01)
+    i, j = u.astype(int), v.astype(int)
+    a, b = u - i, v - j
+    return ((1-a) * ((1-b)*grid[j,i] + b*grid[j+1,i])
+            + a * ((1-b)*grid[j,i+1] + b*grid[j+1,i+1]))
+
+
+def rgb(h):
+    return np.array(list(bytes.fromhex(h)), dtype=float)
+
+
+def mix(a, b, amount):
+    return rgb(a) + np.clip(amount, 0, 1)[:, :, None] * (rgb(b)-rgb(a))
+
+
+def stroke(tile, u, v, angle, length, width, ink):
+    """Two-tone tapered leaf stroke with a midrib."""
+    i, j = int(N*u), int(N*v)
+    r = int(length*N) + 2
+    region = np.s_[max(j-r, 0):j+r+1, max(i-r, 0):i+r+1]
+    dx, dy = x[region]-u, y[region]-v
+    along = (dx*cos(angle) + dy*sin(angle))/length
+    across = (dy*cos(angle) - dx*sin(angle))/width - .23*along**2
+    mask = np.maximum(0, np.minimum(1, (1-np.abs(across)-along**2)*6))
+    tile[region] += (ink*mask*np.where(across > 0, 1, .56))[:, :, None] * [1, .95, .54]
+
+
+def foliage(shade, sun, needles=False):
+    dist = np.hypot(x-.5, y-.5)
+    mixval = .91-dist*1.5 + .19*noise(7) + .092*noise(17)
+    tile = mix(shade, sun, mixval)
+    base = tile.copy()
+    for _ in range(175):
+        u, v = rand(.04,.96), rand(.04,.96)
+        direction = np.arctan2(v-.5,u-.5) + rand(-.65,.65)
+        ink = rand(-33, 31)
+        for wing in [-1, 0, 1]:
+            a = direction + wing*.82
+            stroke(tile, u+.036*cos(a), v+.036*sin(a), a, rand(.041,.067),
+                   .008 if needles else rand(.016,.03), ink+rand(-6,7))
+    # Multiple brush marks often share a stem. Roll off both ends so the
+    # centre of a spray cannot burn white or turn black in distant mip levels.
+    return base + 19*np.tanh((tile-base)/22)
+
+
+def bark():
+    warp = 15*x + .42*noise(4) + .095*noise(10)
+    furrows = np.abs(np.sin(warp*3.14159))
+    return mix('422D24', '98643B', .44*furrows+.15*noise(6)+.21*y +
+               .13*np.sin(warp*6.28)-.21*(furrows < .12))
+
+
+def stone(basal, cap):
+    band = 2.6*y + 1.43*x + .23*noise(5) + .11*noise(13)
+    edge = np.mod(band, 1)
+    tile = mix(basal, cap, .1 + .83*y + .11*noise(6) + .068*noise(20) + .042*noise(54)
+               + .075*(edge < .06) - .058*(edge > .96))
+    patina = np.clip((.31+.095*noise(5)+.06*noise(24)-y)*5,0,.75)[:,:,None]
+    fissures = np.mod(2*x+1.4+.42*y+.115*noise(4)+.045*noise(15),1)
+    tile -= (np.clip(1-fissures*49,0,1)*np.clip(.9+noise(5),0,1))[:,:,None]*32
+    return tile*(1-patina) + rgb('63683C')*patina
+
+
+def blade(shade, tip):
+    return mix(shade, tip, .86*y+.14*(1-abs(2*x-1))+.15*(abs(x-.5)<.035))
+
+
+tiles = [
+    bark(), foliage('314628','637E3F'), foliage('394E30','6E8449'), foliage('526437','879A5B'),
+    foliage('324C33','567A4A'), foliage('415D3A','7A9458'),
+    foliage('213E2C','44653D',True), foliage('2D5035','5C804B',True),
+    stone('585451','B8B3A5'), stone('5C5E5B','A3A89F'), stone('63584B','C3B697'),
+    blade('344924','7B9449'), blade('4C602D','9EA657'), blade('5F4934','B4874C'),
+    blade('6C5369','B68AAB'), blade('C68B44','F3DEA3')
+]
+atlas = np.ones((4*N, 4*N, 4), np.float32)
+for i, tile in enumerate(tiles):
+    row, col = divmod(i, 4)
+    atlas[N*row:N*(row+1), N*col:N*(col+1), :3] = np.clip(tile/255,0,1)
+img = bpy.data.images.new('Vale • bosque', 4*N, 4*N, alpha=False)
+img.pixels.foreach_set(atlas.ravel())
+with tempfile.TemporaryDirectory() as tmp:
+    img.filepath_raw = str(Path(tmp)/'Woodland.png')
+    img.file_format = 'PNG'
+    img.save()
+    img.pack()
+mat = bpy.data.materials.new('Woodland')
+mat.use_nodes = True
+tex = mat.node_tree.nodes.new('ShaderNodeTexImage')
+tex.image = img
+bs = mat.node_tree.nodes.get('Principled BSDF')
+mat.node_tree.links.new(tex.outputs[0], bs.inputs['Base Color'])
+bs.inputs['Roughness'].default_value = 1
+bs.inputs['Specular IOR Level'].default_value = .15
+
+verts, faces, uv, shading = [], [], [], []
+manifest = {}
+
+
+def face(indices, coords, tile, smooth=False):
+    faces.append(indices)
+    shading.append(smooth)
+    for u,v in coords:
+        uv.append(((tile%4+.065+u*.87)/4,(tile//4+.065+v*.87)/4))
+
+
+def loft(rings, tile, smooth=False, profile=None):
+    """A closed mesh. Parametrize the top and skirt of each leaf cluster together."""
+    start = len(verts)
+    n = len(rings[0])
+    last = len(rings)-1
     for ring in rings:
+        assert len(ring) == n
         verts.extend(ring)
-    def face(ids,coords):
-        faces.append(tuple(start+i for i in ids))
-        uv.extend([((tile%4+0.05+u*0.9)/4,(tile//4+0.05+v*0.9)/4) for u,v in coords])
+
+    def mapped(i, j, cap=False):
+        if profile is None and not cap:
+            return (i/n, j/last)
+        d = profile[j] if profile else .36
+        return (.5+d*cos(tau*i/n), (.5 if profile else .61)+d*sin(tau*i/n))
+
     for j in range(last):
         for i in range(n):
-            a=j*n+i
-            b=j*n+(i+1)%n
-            face([a,b,b+n,a+n],[(i/n,j/last),((i+1)/n,j/last),((i+1)/n,(j+1)/last),(i/n,(j+1)/last)])
+            a, b = start+j*n+i, start+j*n+(i+1)%n
+            face((a,b,b+n,a+n), [mapped(i,j),mapped(i+1,j),mapped(i+1,j+1),mapped(i,j+1)],
+                 tile, smooth)
     for j in [0,last]:
-        ids=list(range(n)) if j else list(reversed(range(n)))
-        face([j*n+i for i in ids],[(0.5+0.44*cos(tau*i/n),0.5+0.44*sin(tau*i/n)) for i in ids])
+        indices = list(range(n)) if j else list(reversed(range(n)))
+        if tile in (8,9,10) and j == last:
+            coords = [(.5+.42*cos(tau*i/n), .84+.14*sin(tau*i/n)) for i in indices]
+        else:
+            coords = [mapped(i,j,True) for i in indices]
+        face([start+j*n+i for i in indices], coords, tile, smooth)
 
-def stem(a,b,r,t,tile=0,n=6):
-    axis=(b-a).normalized()
-    u=axis.orthogonal().normalized()
-    v=axis.cross(u)
-    surface([[p+(u*cos(i*tau/n)+v*sin(i*tau/n))*w for i in range(n)] for p,w in [(a,r),(b,t)]],tile)
 
-def crown(p,r,h,tile,kind='leaf',n=8):
-    levels={'leaf':[(-0.84,0.42),(-0.23,1),(0.46,0.86),(0.93,0.33)],
-            'rock':[(-0.75,0.8),(0.16,1),(0.79,0.64)],
-            'pine':[(-0.2,0.35),(0,1),(0.44,0.61),(1,0.04)]}[kind]
-    rings=[]
-    turn=rand(0,tau)
-    for j,(z,w) in enumerate(levels):
-        ring=[]
+def stem(points, widths, tile=0, n=6):
+    axis = (points[-1]-points[0]).normalized()
+    u = axis.orthogonal().normalized()
+    v = axis.cross(u)
+    circle = [u*cos(i*tau/n)+v*sin(i*tau/n) for i in range(n)]
+    loft([[p+dir*r for dir in circle] for p,r in zip(points,widths)], tile, True)
+
+
+def trunk(height, width):
+    bend = radial(rand(0,tau))*width*.64
+    stem([-Z*.74, Z*.32, Z*2+bend*.37, Z*height*.44+bend, Z*height*.72-bend*.48, Z*height],
+         [width*1.55,width*1.17,width*.87,width*.77,width*.49,width*.14], n=9)
+    for i in range(5):
+        d = radial(tau*i/5+.4)
+        stem([Z*rand(1.35,2.4), d*width*1.5+Z*.38, d*width*rand(2.4,3.8)-Z*.24],
+             [width*.53,width*.47,.12],n=5)
+    return bend
+
+
+def tuft(p, r, h, tile, n=8):
+    angle = rand(0,tau)
+    lean = radial(angle)*rand(.03,.22)
+    edge = [rand(.84,1.15) for _ in range(n)]
+    rings = []
+    for j,(radius, up) in enumerate([(.36,-.91),(.93,-.39),(.96,.34),(.59,.76),(.19,.97)]):
+        band = []
         for i in range(n):
-            edge=kind=='pine' and j==1 and i%2==0
-            a=turn+tau*i/n+j*0.12
-            ring.append(p+radial(a)*r*w*rand(0.8,1.19)*(1.21 if edge else 1)+Z*h*(z+rand(-0.13,0.12)-(0.27 if edge else 0)))
-        rings.append(ring)
-    surface(rings,tile)
+            a = angle+tau*i/n+.13*j
+            band.append(p+(radial(a)*radius*edge[i]*rand(.92,1.07)+lean*up)*r
+                        + Z*(up+rand(-.145,.145))*h)
+        rings.append(band)
+    loft(rings,tile,True,[.49,.46,.339,.215,.069])
 
-def finish(name,x,y):
-    mesh=bpy.data.meshes.new(name)
+
+def leaf(p, d, w, tile, bow=.28):
+    # Folded, two-sided blade with a raised ridge.
+    side = Z.cross(d).normalized()*w
+    mid = p+d*.49+Z*(d.length*bow)
+    start = len(verts)
+    verts.extend([p,mid-side,mid+Z*w*.39,mid+side,p+d])
+    for a,b in [(1,2),(2,3)]:
+        coords = [(.5,0),((a-1)*.5,.5),(.5,1),((b-1)*.5,.5)]
+        ids = [start,start+a,start+4,start+b]
+        face(ids,coords,tile)
+    face([start,start+3,start+4,start+1],[(.5,0),(1,.5),(.5,1),(0,.5)],tile)
+
+
+def broadleaf(key):
+    slim, wide = key=='poplar', key=='elm'
+    width, height = (.52,16) if slim else (.72,10.9) if wide else (.79,12.6)
+    bend = trunk(height,width)
+    tiers = ([(5,1.45,7.8,1.59,3.4),(4,1.1,11.9,1.56,3.1),(3,.66,15.1,1.46,2.8)]
+             if slim else [(6,3.53,7.95,2.36,1.75),(4,2.65,10.12,2.76,1.82)]
+             if wide else [(5,3.2,7.8,2.34,2.18),(4,2.56,10.6,2.58,2.39),(3,1.65,12.6,2.31,2.07)])
+    colors = [2,2,3,3] if slim else [4,5,5] if wide else [1,2,2,2]
+    for level,(count,radius,y0,r,h) in enumerate(tiers):
+        for j in range(count):
+            a = j*tau/count+level*2.39+rand(-.25,.25)
+            d = radial(a)
+            p = d*radius*rand(.87,1.13)+Z*(y0+rand(-.75,.71))
+            base = Z*(p.z-rand(3.4,4.6)) + (bend*.74 if level==0 else -bend*.2)
+            elbow = base.lerp(p,.49) - Z*.34 + d*.32
+            stem([base,elbow,p],[.32 if not slim else .22,.21,.09],n=4)
+            tile = colors[level]
+            tuft(p,r*rand(.91,1.06),h*rand(.93,1.12),tile)
+            side = radial(a+rand(-.77,.77))
+            q = p + side*(r*.79) + Z*rand(-.76,.48)
+            if j%2 == 0:
+                tuft(q,r*.48,h*.61,tile,6)
+            else:
+                q = p + side*(r*.47)
+            # Individual sprays interrupt the outline at close range.
+            for k in range(3):
+                angle = a+k*2.1+rand(-.35,.35)
+                start = p+radial(angle)*(.74*r)+Z*rand(-.51,.56)
+                for sign in [-1,1]:
+                    leaf(start,radial(angle+sign*.46)*rand(.78,1.26)+Z*rand(-.41,.32),
+                         .29,11 if level<2 else 12,.125)
+    tuft(Z*height-bend*.45,1.58 if slim else 2.85,3.08 if slim else 2.19,colors[-1],12)
+
+
+def pine():
+    trunk(16,.61)
+    for level in range(6):
+        z = 6.05 + level*2.04
+        length = 4.12 - level*.48
+        tile = 6 if level < 3 else 7
+        tuft(Z*(z+.85), length*.69,2.55,tile,6)
+        count = 7 if level < 3 else 5
+        for i in range(count):
+            a = i*tau/count + level*2.37 + rand(-.14,.14)
+            d = radial(a)
+            side = Z.cross(d)
+            origin = Z*(z+rand(-.42,.47))
+            r = length*rand(.84,1.14)
+            rings = []
+            # Descending limbs curve back up to form tips of new growth.
+            for t,w,h in [(.06,.19,2.11),(.53,.38,.39),(.82,.26,-.17),(1.14,.012,-.56)]:
+                center = origin+d*t*r+Z*h
+                rings.append([center + (side*cos(j*tau/5)+Z*.65*sin(j*tau/5))*r*w for j in range(5)])
+            loft(rings,tile,True)
+            for sign in [-1,1]:
+                leaf(origin+d*r*.62+side*sign*.16*r+Z*.36,
+                     d*r*.39+side*sign*r*.29-Z*.98,r*.13,6+level//3,.05)
+    tuft(Z*17.56,.71,2.41,7,7)
+
+
+def crag(p, r, h, tile, n=7):
+    turn = rand(0,tau)
+    outline = [radial(turn+i*tau/n)*rand(.83,1.14) for i in range(n)]
+    slopes = [rand(-.11,.06) for _ in outline]
+    rings = []
+    for radius, rise in [(.86,-.19),(1,.27),(.87,.64),(.54,.94)]:
+        ring = []
+        for i,d in enumerate(outline):
+            height = (rise + slopes[i]*max(0,rise) + rand(-.031,.026))*h
+            ring.append(p + d*radius*r + Z*height + radial(turn)*r*rise*.42)
+        rings.append(ring)
+    loft(rings,tile)
+
+
+def stonefield(slate):
+    crag(V((-.87,.47,-.31)),3.32,5.82 if slate else 6.21,9 if slate else 8)
+    crag(V((2.25,.22,-.28)),2.26,4.5 if slate else 3.94,8 if slate else 9)
+    crag(V((-.32,-2.62,-.26)),1.89,2.68,8 if slate else 10)
+    crag(V((-2.75,-1.73,-.24)),1.64,2.71 if slate else 3.82,9)
+    for i in range(9):
+        d = radial(tau*i/9)
+        r = rand(.41,1.08)
+        crag(d*rand(3.67,4.39)-Z*.07,r,r*rand(.81,1.64),rng.choice([8,9,10]),5)
+        if i%2:
+            for j in range(4):
+                leaf(d*4.05-Z*.1,radial(i+j*1.83)*.73+Z*rand(.64,1.24),.19,11,.1)
+
+
+def understory(key):
+    if key=='fern':
+        for i in range(7):
+            d = radial(i*2.4)
+            length = rand(1.62,2.41)
+            points = [d*length*t+Z*(4.55*t-3.78*t*t-.14) for t in [0,.25,.5,.75,1]]
+            stem(points,[.065,.05,.044,.035,.02],11,4)
+            for j in range(1,6):
+                t = j*.18
+                p = d*length*t+Z*(4.55*t-3.78*t*t-.15)
+                for sign in [-1,1]:
+                    leaf(p,d*.45+Z.cross(d)*sign*(.75-.53*t)+Z*(.37-.61*t),.14-.062*t,11+i%2,.16)
+    elif key=='heather':
+        for i in range(5):
+            d=radial(i*2.4)
+            p = d*rand(.61,1.32) + Z*rand(.44,.74)
+            tuft(p,1.05,.84,4,7)
+            for j in range(2):
+                q = p+radial(j*2.8+i)*.43
+                end = q + d*.23+Z*rand(.91,1.52)
+                stem([q,end],[.055,.031],11,4)
+                stem([end-Z*.49,end-Z*.24,end+Z*.06],[.13,.16,.033],14,5)
+    else:
+        shore = key=='reeds'
+        for i in range(18 if shore else 12):
+            d = radial(i*2.4)
+            p = d*rand(.07,1.21)-Z*.16
+            leaf(p,d*rand(.39,1.14)+Z*rand(1.67,3.42) if shore else d*rand(.25,.87)+Z*rand(.54,1.25),
+                 .14 if shore else .105,11+i%2,.14)
+            if shore and i%4==0:
+                q = p+Z*rand(2.51,3.36)+d*.44
+                stem([p,q],[.064,.043],11,4)
+                stem([q,q+Z*.6],[.137,.105],13,5)
+            elif key=='bloom' and i%3==0:
+                q=p+d*.37+Z*rand(.97,1.61)
+                stem([p,q],[.043,.029],11,4)
+                for j in range(5):
+                    leaf(q,radial(j*tau/5)*.24+Z*.08,.117,15,.07)
+
+
+def finish(key,x,y):
+    mesh = bpy.data.meshes.new(key)
     mesh.from_pydata(verts,[],faces)
     assert not mesh.validate()
-    layer=mesh.uv_layers.new()
-    for loop,pair in zip(layer.data,uv):
-        loop.uv=pair
+    for poly,smooth in zip(mesh.polygons,shading):
+        poly.use_smooth = smooth
+    layer = mesh.uv_layers.new()
+    for loop,pair in zip(layer.data,uv,strict=True):
+        loop.uv = pair
     mesh.materials.append(mat)
-    obj=bpy.data.objects.new(name,mesh)
-    obj.location=(x,y,0)
+    obj = bpy.data.objects.new(key,mesh)
+    obj.location = (x,y,0)
     bpy.context.collection.objects.link(obj)
     mesh.calc_loop_triangles()
-    print(name,len(mesh.loop_triangles))
+    low,high = np.min(verts,axis=0),np.max(verts,axis=0)
+    c = (low+high)/2
+    extent = high-low
+    manifest[key] = [extent[0],extent[2],extent[1],c[0],c[2],-c[1]]
+    print(key, len(mesh.loop_triangles), 'triangles, dimensions', np.round(manifest[key],2))
+    assert len(mesh.loop_triangles)<=2400
     verts.clear()
     faces.clear()
     uv.clear()
+    shading.clear()
 
-for key,x in [('oak',-16),('poplar',-4),('cedar',6)]:
-    oak=key=='oak'
-    base=Z*4+radial(2)*0.38
-    stem(-Z*0.7,base,1 if oak else 0.7,0.58)
-    stem(base,Z*14,0.63,0.18)
-    for i in range(5):
-        stem(Z*1.7,radial(i*1.26)*rand(1.4,2.3)-Z*0.17,0.49,0.18)
-    if key=='cedar':
-        for i in range(7):
-            crown(Z*(5.1+1.91*i),4.6-i*0.47,5.2-i*0.2,4+i//3,'pine',18)
-    else:
-        for i in range(12):
-            a=i*2.4
-            d=radial(a)
-            p=d*((4.4-i*0.16) if oak else (1.64-i*0.07))+Z*(8+i*(0.57 if oak else 0.86))
-            elbow=d*(2 if oak else 0.75)+Z*(p.z-2.3)
-            stem(Z*(p.z-4.2),elbow,0.37,0.22)
-            stem(elbow,p,0.23,0.12)
-            crown(p,rand(2.7,3.5) if oak else 1.97,2.7 if oak else 3.3,(1 if oak else 2)+i//7)
-            crown(p+d*(1.99 if oak else 1.25)+Z*0.64,1.4 if oak else 0.9,1.6,2+i//7,n=6)
-        crown(Z*(15 if oak else 19),3.46 if oak else 1.66,2.64,3)
-    finish(key,x,3)
 
-for i in range(12):
-    p=radial(2.4*i)*(0.35*i)+Z*(1.3-0.11*i)
-    crown(p,2.72-0.19*i,3.62-0.29*i,8+i%3,'rock',7)
-for i in range(8):
-    crown(radial(i*2.4)*rand(3.2,4.4)+Z*0.31,0.54,0.42,11,'rock',6)
-finish('granite',17,3)
-def leaf(p,v,width,tile):
-    side=v.cross(Z).normalized()*width
-    mid=p+v*0.49+Z*width*0.68
-    surface([[p+side*0.05,p+Z*width*0.07,p-side*0.05,p-Z*width*0.07],
-             [mid+side,mid+Z*width*0.31,mid-side,mid-Z*width*0.15],
-             [p+v+side*0.04,p+v+Z*width*0.04,p+v-side*0.04,p+v-Z*width*0.04]],tile)
-for i in range(16):
-    d=radial(i*2.4)
-    p=d*rand(0,1.21)-Z*0.15
-    leaf(p,d*rand(0.31,1.2)+Z*rand(1.62,3.3),0.16,7 if i%2 else 12)
-    if i%3==0:
-        q=p+Z*rand(2.44,3.55)+d*0.4
-        stem(p,q,0.065,0.04,12,4)
-        stem(q,q+Z*0.62,0.15,0.11,0)
-finish('reeds',-9,-6)
-for i in range(7):
-    d=radial(i*2.4)
-    p=d*rand(0.3,1.26)+Z*rand(0.51,0.99)
-    crown(p,0.92,0.84,1+i%2,n=6)
-    for j in range(3):
-        q=p+radial(j*2.1)*0.39+Z*rand(0.65,0.94)
-        crown(q,0.2,0.32,14,n=4)
-finish('heather',0,-6)
-for i in range(7):
-    d=radial(2.4*i)
-    p=-Z*0.11
-    for j in range(5):
-        t=(j+1)/5
-        q=d*t*2.2+Z*(3.9*t-2.8*t*t)
-        stem(p,q,0.046,0.036,12,4)
-        for sign in [-1,1]:
-            leaf(q,d*0.44+d.cross(Z)*sign*(0.73-0.53*t)+Z*0.12,0.14-0.063*t,12+i%2)
-        p=q
-finish('fern',9,-6)
+for key, x_pos in [('oak',-17),('elm',-3),('poplar',9),('pine',18)]:
+    pine() if key=='pine' else broadleaf(key)
+    finish(key,x_pos,4)
+for key,x_pos in [('granite',-17),('slate',17)]:
+    stonefield(key=='slate')
+    finish(key,x_pos,-6)
+for key,x_pos in [('reeds',-9),('fern',-4),('heather',1),('bloom',6),('meadow',10)]:
+    understory(key)
+    finish(key,x_pos,-7)
 bpy.ops.export_scene.gltf(filepath=str(root/'assets/AON_Nature.glb'),export_format='GLB',export_image_format='AUTO')
+# Ground pivots in Roblox axes, independent of the importer scale.
+with (root/'src/shared/Woodland.luau').open('w') as f:
+    f.write('-- Generated by tools/nature_mesh.py. Size XYZ, then centre relative to the root.\nreturn {\n')
+    for key,dims in manifest.items():
+        f.write('    '+key+' = { '+', '.join(f'{v:.4f}' for v in dims)+' },\n')
+    f.write('}\n')
