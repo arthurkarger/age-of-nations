@@ -69,7 +69,7 @@ end)
 map.BackgroundColor3 = Color3.fromHex("07111B")
 map.AutoButtonColor = false
 map.ClipsDescendants = true
-local tiles, markers = {}, {}
+local tiles, markers, claimed = {}, {}, {}
 local eye = W.frame(map, 0, 0, 20, 12)
 eye.AnchorPoint = Vector2.new(0.5, 0.5)
 eye.ZIndex = 5
@@ -105,7 +105,11 @@ local entries, tabs = {}, {}
 local guide = W.frame(picker, 141, 40, 245, 100)
 W.label(guide, 4, 0, 236, 20, "Recrutamento no quartel", 15, "F5D482", true, true)
 for j, role in
-    { "Mosqueteiros detêm a cavalaria.", "Cavaleiros investem contra canhões.", "Canhões atingem grupos e quartéis." }
+    {
+        "Mosqueteiros detêm a cavalaria.",
+        "Cavaleiros investem contra canhões.",
+        "Canhões atingem grupos e quartéis.",
+    }
 do
     W.label(guide, 4, j * 22, 237, 21, role, 12, "E7E2D2", false, true)
 end
@@ -180,44 +184,149 @@ end
 local contacts = W.panel(gameUI, 0, 0, 496, 420)
 contacts.Visible = false
 contacts.ZIndex = 7
-W.label(contacts, 16, 10, 344, 35, "Nações conhecidas", 28, "EDCD8F", "title", true)
-W.button(contacts, 380, 10, 100, 36, "Fechar", command("contacts"))
-local list = W.frame(contacts, 12, 56, 472, 351)
+W.label(contacts, 14, 5, 356, 30, "Nações conhecidas", 24, "EDCD8F", "title", true)
+local overview = W.label(contacts, 15, 33, 362, 21, "", 13, "ABC3CC", false, true)
+W.button(contacts, 388, 10, 94, 36, "Fechar", command("contacts"))
+local list = W.frame(contacts, 12, 62, 472, 270)
+W.frame(contacts, 12, 337, 472, 1, "92764A")
+W.label(contacts, 14, 344, 322, 22, "Ocupe um posto com 1 tropa por 12 s.", 13, "F3DFB4", false, true)
+W.label(contacts, 14, 367, 322, 22, "Cerque a capital com 3 tropas por 30 s.", 13, "F3DFB4", false, true)
+W.label(contacts, 14, 389, 450, 21, "Defensores na área interrompem a ocupação.", 12, "ABC3CC", false, true)
+local decision = W.panel(contacts, 52, 101, 392, 180)
+decision.ZIndex = 9
+decision.Visible = false
+local question = W.label(decision, 12, 9, 368, 40, "", 25, "EFCE91", "title")
+local warning = W.label(decision, 16, 53, 360, 56, "", 15, "F6EACF")
+warning.TextWrapped = true
+local requested, recipient
+W.button(decision, 12, 121, 178, 43, "Cancelar", function()
+    decision.Visible = false
+end)
+local accept = W.button(decision, 201, 121, 178, 43, "Confirmar", function()
+    decision.Visible = false
+    contacts.Visible = false
+    call(requested, recipient)
+end, true)
+local function confirm(op, c)
+    if decision.Visible then
+        return
+    end
+    requested, recipient = op, c and c.id
+    question.Text = if op == "war"
+        then "Declarar guerra?"
+        elseif op == "ally" then "Firmar aliança?"
+        else "Render sua nação?"
+    warning.Text = if op == "war"
+        then "Suas tropas e as de " .. c.name .. " poderão se atacar. A guerra dura até a derrota de um dos lados."
+        elseif op == "ally" then "Você e "
+            .. c.name
+            .. " terão os mesmos inimigos e poderão vencer juntos. Só é possível ter um aliado."
+        else "Você perderá a nação e ficará fora da disputa até o fim da rodada."
+    accept.Text = if op == "war"
+        then "Declarar guerra"
+        elseif op == "ally" then "Propor aliança"
+        else "Confirmar rendição"
+    decision.Visible = true
+end
+W.button(contacts, 348, 348, 133, 38, "Render-se", function()
+    confirm("surrender")
+end).BackgroundColor3 =
+    Color3.fromHex("743C36")
 local function contactsPanel(packet)
     list:ClearAllChildren()
     if #packet.contacts == 0 then
         local tip = W.label(
             list,
-            18,
-            24,
-            436,
-            104,
-            "Envie o explorador para dentro da fronteira de outra nação. Os dados do primeiro contato aparecerão aqui.",
+            33,
+            52,
+            406,
+            110,
+            "Envie o explorador para além da fronteira. Ao entrar em outra nação, você verá a bandeira e o governante aqui.",
             18,
             "E3D5B6"
         )
         tip.TextWrapped = true
+        local sub = W.label(
+            list,
+            22,
+            167,
+            426,
+            67,
+            "Países da IA começam neutros. Visite um deles para propor uma aliança ou declarar guerra.",
+            15,
+            "ABC3CC"
+        )
+        sub.TextWrapped = true
     end
     for j, c in packet.contacts do
-        local y = (j - 1) * 69
-        B.draw(W.frame(list, 4, y + 9, 80, 50), c.flag)
-        W.label(list, 101, y, 365, 33, c.name, 21, "F4E0B8", true, true)
+        local y = (j - 1) * 54
+        B.draw(W.frame(list, 4, y + 8, 57, 36), c.flag)
+        W.label(list, 71, y, 227, 27, c.name, 17, "F4E0B8", true, true)
         W.label(
             list,
-            101,
-            y + 31,
-            365,
-            25,
-            "@" .. c.leader .. "   /   " .. R.cultures[c.culture],
-            14,
+            71,
+            y + 25,
+            226,
+            21,
+            (if c.ai then "IA" else "@" .. c.leader) .. "   /   " .. R.cultures[c.culture],
+            12,
             "ABC3CC",
             false,
             true
         )
-        W.frame(list, 0, y + 66, 472, 1, "43515A")
+        if c.relation == "neutral" then
+            if c.canAlly then
+                W.button(list, 303, y + 7, 83, 39, "Aliança", function()
+                    confirm("ally", c)
+                end).TextSize =
+                    13
+            else
+                W.label(list, 301, y + 7, 84, 39, "Neutra", 13, "D1D7C7", true)
+            end
+            W.button(list, 393, y + 7, 76, 39, "Guerra", function()
+                confirm("war", c)
+            end).TextSize =
+                13
+        else
+            local ally = c.relation == "ally"
+            W.label(
+                list,
+                304,
+                y + 7,
+                164,
+                38,
+                if ally then "Aliada" else "Em guerra",
+                15,
+                if ally then "9CD1A6" else "F2977F",
+                true
+            )
+        end
+        W.frame(list, 0, y + 53, 472, 1, "43515A")
     end
 end
-
+local alert = W.button(gameUI, 0, 0, 238, 34, "", function()
+    if not contacts.Visible and not budget.Visible then
+        call("capital")
+    end
+end)
+alert.BackgroundColor3 = Color3.fromHex("803B32")
+alert.Visible = false
+alert.TextSize = 13
+local result = W.frame(root, 0, 0, 0, 0, "08121B")
+result.Size = UDim2.fromScale(1, 1)
+result.BackgroundTransparency = 0.29
+result.Visible = false
+result.Active = true
+result.ZIndex = 28
+local card = W.panel(result, 0, 0, 398, 220)
+card.AnchorPoint = Vector2.new(0.5, 0.5)
+card.Position = UDim2.fromScale(0.5, 0.5)
+W.label(card, 12, 12, 374, 25, "A G E   O F   N A T I O N S", 13, "BD9C65", true)
+local outcome = W.label(card, 10, 39, 378, 51, "", 40, "F9D888", "title")
+local reason = W.label(card, 20, 90, 358, 54, "", 16, "ECE4D0")
+reason.TextWrapped = true
+local replay = W.button(card, 88, 158, 222, 43, "Nova partida", command("replay"), true)
+local waiting = W.label(card, 10, 155, 378, 50, "Aguarde o fim da rodada para jogar de novo.", 14, "ABC3CC")
 local toast = W.panel(root, 0, 0, 370, 40)
 toast.Active = false
 toast.ZIndex = 20
@@ -236,7 +345,7 @@ function H.note(text)
         end
     end)
 end
-local founder
+local founder, sendOrder
 local portrait = false
 local function layout()
     local s = gui.AbsoluteSize
@@ -280,9 +389,11 @@ local function layout()
     position(mapPanel, w - 125, if portrait then h - 284 else h - 125)
     position(contacts, (w - 496 * listScale.Scale) / 2, (h - 420 * listScale.Scale) / 2)
     position(toast, (w - 370) / 2, bottom + 7)
+    position(alert, (w - 238) / 2, bottom + 7)
 end
 function H.init(handler, send)
     call = handler
+    sendOrder = send
     founder = Founding(root, send)
     top:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
     gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
@@ -294,19 +405,53 @@ function H.retry()
     end
 end
 function H.budget()
+    decision.Visible = false
     contacts.Visible = false
     budget.Visible = not budget.Visible
     toast.Visible = false
 end
 function H.toggle()
+    decision.Visible = false
     budget.Visible = false
     contacts.Visible = not contacts.Visible
     toast.Visible = false
 end
 function H.modal()
-    return founder ~= nil or contacts.Visible or budget.Visible
+    return founder ~= nil or result.Visible or contacts.Visible or budget.Visible
 end
-local lastContacts = ""
+local lastContacts, relations, lastNotice = "", "", nil
+function H.result(s)
+    contacts.Visible, budget.Visible, decision.Visible = false, false, false
+    gameUI.Visible, top.Enabled = false, false
+    result.Visible = true
+    outcome.Text = if s.win then "Vitória" else "Derrota"
+    reason.Text = s.reason
+    replay.Visible = s.ready
+    waiting.Visible = not s.ready
+end
+function H.reset()
+    result.Visible, alert.Visible, toast.Visible = false, false, false
+    lastContacts, relations, lastNotice = "", "", nil
+    for _, set in { markers, tiles, claimed } do
+        if set ~= claimed then
+            for _, item in set do
+                item:Destroy()
+            end
+        end
+        table.clear(set)
+    end
+    flagHolder:ClearAllChildren()
+    for _, btn in entries do
+        for _, child in btn:GetChildren() do
+            if child.ClassName == "ViewportFrame" then
+                child:Destroy()
+            end
+        end
+    end
+    category(1)
+    founder = Founding(root, sendOrder)
+    layout()
+end
 function H.state(s, land)
     if founder then
         founder.page:Destroy()
@@ -329,7 +474,7 @@ function H.state(s, land)
                 if kind == "farm" or kind == "road" then 2 elseif kind == "mill" or kind == "post" then 10 else 5
             )
         end
-        H.note("Dois toques selecionam unidades iguais. Construa um quartel na aba Militar.")
+        H.note("Explore o vale. Em Nações, veja como conquistar postos e capitais.")
     end
     economy(s)
     for key, label in stats do
@@ -342,6 +487,19 @@ function H.state(s, land)
     end
     for _, t in s.dim do
         cell(t, land.colors[t]:Lerp(Color3.fromHex("152430"), 0.62))
+    end
+    if s.claims then
+        for t in claimed do
+            if land.seen[t] then
+                cell(t, land.colors[t])
+            end
+        end
+        table.clear(claimed)
+        for _, v in s.claims do
+            local t = v[1]
+            claimed[t] = true
+            cell(t, land.colors[t]:Lerp(Color3.fromHex(R.colors[v[2]]), 0.64))
+        end
     end
     local total = 0
     for _, items in { s.buildings, s.units } do
@@ -365,18 +523,46 @@ function H.state(s, land)
     if s.reserved and s.reserved > 0 then
         stats.population.Text = (s.population + s.reserved) .. "/" .. s.cap
     end
-    local names = {}
+    local names, status = {}, {}
+    overview.Text = "Rivais  "
+        .. s.rivals
+        .. "    /    Países da IA  "
+        .. s.bots
+        .. "    /    Contatos  "
+        .. #s.contacts
+    alert.Visible = false
+    for _, b in s.buildings do
+        if b.owner == s.nation.id and b.kind == "hall" and b.siege then
+            alert.Visible = true
+            alert.Text = (if b.siege.blocked then "Capital em disputa" else "Capital sob cerco")
+                .. "   "
+                .. b.siege.percent
+                .. "%   ›"
+        end
+    end
     for _, c in s.contacts do
         names[#names + 1] = tostring(c.id)
+        table.insert(status, tostring(c.id) .. c.name .. c.relation .. tostring(c.canAlly))
         if not string.find(lastContacts, "|" .. c.id .. "|", 1, true) then
             H.note("Primeiro contato com " .. c.name .. "!")
         end
     end
     local summary = "|" .. table.concat(names, "|") .. "|"
-    if lastContacts ~= summary then
+    local newRelations = table.concat(status, "|")
+    if lastContacts ~= summary or relations ~= newRelations then
+        relations = newRelations
         lastContacts = summary
         known.Text = "Nações  " .. #s.contacts
         contactsPanel(s)
+        if decision.Visible and requested ~= "surrender" then
+            decision.Visible = false
+        end
+    end
+    if s.noticeId ~= lastNotice then
+        lastNotice = s.noticeId
+        if s.notice then
+            H.note(s.notice)
+        end
     end
 end
 local lastSet

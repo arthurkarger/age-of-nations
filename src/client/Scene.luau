@@ -117,7 +117,7 @@ function S.update(packet)
         live[b.id] = true
         local stage = math.floor(b.progress / 20)
         local old = S.buildings[b.id]
-        if not old or old.stage ~= stage then
+        if not old or old.stage ~= stage or old.b.owner ~= b.owner or old.b.kind ~= b.kind then
             if old then
                 old.model:Destroy()
             end
@@ -153,6 +153,9 @@ function S.update(packet)
         end
         S.buildings[b.id].b = b
         FX.health(S.buildings[b.id], b, b.owner == packet.nation.id, false)
+        if R.capture[b.kind] then
+            FX.siege(S.buildings[b.id], b, Land.height)
+        end
     end
     for _, shot in packet.shots or {} do
         FX.fire(guides, S.units, shot, Land.height)
@@ -346,5 +349,13 @@ function S.ping(x, z, enemy)
         :Play()
     game:GetService("Debris"):AddItem(marker, 0.75)
     sound:Play()
+end
+function S.reset()
+    S.cancel()
+    highlight.Enabled = false
+    highlight.Adornee = nil
+    removeMissing(S.units, {})
+    removeMissing(S.buildings, {})
+    FX.reset()
 end
 return S

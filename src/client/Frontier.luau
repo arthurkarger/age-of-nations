@@ -124,4 +124,7 @@ function Frontier.update(parent, data, lit, added, removed)
     end
     return dirty
 end
+function Frontier.reset()
+    table.clear(edges)
+end
 return Frontier

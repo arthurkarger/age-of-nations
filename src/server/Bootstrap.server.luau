@@ -18,6 +18,8 @@ local sim = Sim.new(Random.new())
 local event = Instance.new("RemoteEvent")
 event.Name = "Orders"
 local busy, limit, pending = {}, {}, {}
+-- Losing a match never silently re-founds a new nation in that same round.
+local retired = {}
 local function index(a, v)
     return type(v) == "number" and v % 1 == 0 and v >= 1 and v <= #a
 end
@@ -54,11 +56,27 @@ local function launch(player, o)
     if player.Parent ~= Players then
         return
     end
-    local _, err = sim:found(player.UserId, player.Name, name, flag, o.culture)
+    if sim.finished then
+        return "O vale está mudando. Tente novamente."
+    end
+    local n, err = sim:found(player.UserId, player.Name, name, flag, o.culture)
+    if n then
+        sim:populate()
+    end
     return err
 end
 event.OnServerEvent:Connect(function(p, o)
     if type(o) ~= "table" or busy[p] then
+        return
+    end
+    if retired[p] then
+        if retired[p] == "ready" and o.op == "replay" then
+            retired[p], limit[p], pending[p] = nil, nil, nil
+            event:FireClient(p, "reset")
+        end
+        return
+    end
+    if sim.results[p.UserId] then
         return
     end
     local n = sim.players[p.UserId]
@@ -70,13 +88,7 @@ event.OnServerEvent:Connect(function(p, o)
         end
         local queue = pending[p] or {}
         local last = queue[#queue]
-        if
-            last
-            and not last.append
-            and last.op == "move"
-            and not o.append
-            and (o.op == "move" or o.op == "stop")
-        then
+        if last and not last.append and last.op == "move" and not o.append and (o.op == "move" or o.op == "stop") then
             queue[#queue] = o
         elseif #queue < R.orderLimit then
             table.insert(queue, o)
@@ -106,7 +118,13 @@ event.OnServerEvent:Connect(function(p, o)
 end)
 Players.PlayerRemoving:Connect(function(p)
     busy[p], limit[p], pending[p] = nil, nil, nil
+    retired[p] = nil
+    local active = sim.players[p.UserId]
     sim:remove(p.UserId)
+    sim.results[p.UserId] = nil
+    if active then
+        sim.checkVictory = true
+    end
 end)
 local elapsed, frames = 0, 0
 RunService.Heartbeat:Connect(function(dt)
@@ -133,6 +151,23 @@ RunService.Heartbeat:Connect(function(dt)
         sim:step(0.1)
         frames += 1
         for _, p in Players:GetPlayers() do
+            local result = sim.results[p.UserId]
+            if result then
+                local state = if sim.finished then "ready" else "waiting"
+                if retired[p] ~= state then
+                    if p.UserId == sim.winner then
+                        event:FireClient(p, "state", sim:snapshot(sim.players[p.UserId]))
+                    end
+                    retired[p] = state
+                    pending[p] = nil
+                    event:FireClient(
+                        p,
+                        "result",
+                        { win = p.UserId == sim.winner, reason = result, ready = sim.finished }
+                    )
+                end
+                continue
+            end
             local n = sim.players[p.UserId]
             if not n then
                 continue
@@ -151,6 +186,10 @@ RunService.Heartbeat:Connect(function(dt)
                     event:FireClient(p, "motion", { time = sim.time, units = units })
                 end
             end
+        end
+        if sim.finished then
+            sim = Sim.new(Random.new())
+            frames, elapsed = 0, 0
         end
     end
 end)

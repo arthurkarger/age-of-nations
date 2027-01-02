@@ -1,6 +1,6 @@
-# Age of Nations · 0.3.0 | Exércitos e fronteiras
+# Age of Nations · 0.4.0 | Conquista do vale
 
-RTS multiplayer para Roblox. Cada servidor gera uma versão do Vale dos Três Vaus, um mapa fictício de 2.048 × 2.048 studs com seis locais de fundação. A partida começa em 1800. O relógio avança um ano a cada 90 segundos, sem desbloqueios tecnológicos nesta versão.
+RTS multiplayer para Roblox. Cada rodada gera uma versão do Vale dos Três Vaus, um mapa fictício de 2.048 × 2.048 studs com seis locais de fundação. A partida começa em 1800. O relógio avança um ano a cada 90 segundos, sem desbloqueios tecnológicos nesta versão.
 
 ## Primeiros minutos
 
@@ -23,7 +23,30 @@ RTS multiplayer para Roblox. Cada servidor gera uma versão do Vale dos Três Va
 | Girar prévia | R ou Girar | Girar |
 | Cancelar ou limpar seleção | Tecla X ou × no painel | × no painel |
 
-A nação começa com 1.000 moedas, 500 recursos, 300 alimentos, uma capital, cinco trabalhadores e um explorador. São 15 vagas, com teto de 45. Não há salvamento entre servidores. Ao sair da partida a nação é removida. Não há partidos, diplomacia, comércio entre jogadores ou pesquisa nesta versão.
+A nação começa com 1.000 moedas, 500 recursos, 300 alimentos, uma capital, cinco trabalhadores e um explorador. São 15 vagas, com teto de 45. Não há salvamento entre servidores. Ao sair da partida a nação é removida. Esta versão permite alianças com a IA. Partidos, comércio entre jogadores e pesquisa ficam para versões futuras.
+
+## Nações da IA
+
+A primeira fundação da rodada cria dois países controlados pelo servidor. Eles começam com os mesmos recursos e unidades do jogador. As vagas dos seis territórios dão prioridade a jogadores. Quando não há vaga livre, um novo jogador pode substituir uma IA. Territórios já conquistados continuam reservados ao vencedor.
+
+Cada país da IA manda seu explorador percorrer as margens do rio. Precisa cruzar a fronteira e avistar a capital para planejar uma invasão. Seus trabalhadores abastecem a cidade, erguem casas, postos e edifícios de produção. O governo ajusta impostos, treina um exército e mantém uma guarnição para defender a capital. O primeiro ataque espontâneo contra um jogador só pode ser declarado depois de três minutos de fundação desse jogador.
+
+- Entre no território de um país para conhecê-lo. Em **Nações**, escolha **Aliança** ou **Guerra** para uma IA neutra. Confirme a decisão na segunda tela.
+- Uma IA neutra aceita a aliança se ambos estiverem livres e ainda existir outro rival. A aliança vale até o fim da rodada ou a saída de um dos países. Aliados compartilham inimigos e podem vencer juntos. Cada um continua com a própria visão do mapa.
+- Países de jogadores diferentes continuam rivais desde a fundação. As tropas não causam dano a aliados ou neutros, inclusive com disparos de canhão.
+
+## Conquista
+
+Selecione soldados e toque no posto ou na capital inimiga. Também é possível ocupar a área movendo soldados para perto do alvo. O círculo marca a área durante a disputa. As cores no minimapa e no terreno identificam quem controla as regiões visíveis.
+
+| Objetivo | Tropas do mesmo país | Raio | Tempo sem oposição | Resultado |
+|---|---|---|---|---|
+| Posto | 1 ou mais | 28 studs | 12 s | Transfere a fronteira e o ponto de entrega. |
+| Capital | 3 ou mais | 40 studs | 30 s | Elimina o país. A capital vira província e os postos concluídos passam ao vencedor. |
+
+A presença de defensores ou de duas forças invasoras rivais pausa o progresso. Se os invasores recuarem abaixo do mínimo, a ocupação regride dois segundos por segundo. Toque no aviso de cerco para voltar à capital. Se duas regiões se sobrepõem, a maior distância até a borda interna de cada reivindicação decide a posse do terreno.
+
+Use **Nações → Render-se** e confirme para sair da disputa. Se a capital estiver sob ocupação sem oposição, o invasor recebe a região. Quem ficar por último, sozinho ou com a IA aliada, vence. Após o fim da rodada, use **Nova partida** para voltar à fundação. Se outros jogadores ainda disputarem a partida, aguarde o resultado.
 
 ## Exércitos
 
@@ -33,10 +56,10 @@ Selecione um trabalhador e abra **Construir → Militar → Quartel**. A obra cu
 |---|---|---|---|---|
 | Mosqueteiro | 55 | 40 | 8 s | Dispara em linha de visão, com bônus contra cavalaria. |
 | Cavalaria | 90 | 65 | 12 s | Alcança inimigos rapidamente e causa dano extra a canhões. |
-| Canhão | 140 | 55 | 17 s | Atinge vários soldados próximos e causa dano extra a quartéis. |
+| Canhão | 140 | 55 | 17 s | Atinge vários soldados próximos e causa dano extra a construções. |
 
 - Toque numa tropa e em **Todos** para reunir seu exército. Toque no nome da formação para alternar entre **Linha**, **Coluna** e **Dispersa**. As unidades assumem a formação no destino da próxima marcha.
-- Toque em uma tropa inimiga visível ou em um quartel inimigo concluído para atacar. Soldados ociosos defendem a área e perdem o alvo quando ele some de vista. Civis, exploradores e capitais ficam protegidos.
+- Toque em uma tropa inimiga visível ou em um edifício inimigo concluído para atacar. Casas, edifícios de produção, centros de coleta, mercados e quartéis podem ser destruídos. Postos e capitais são capturados. Estradas, obras, exploradores e trabalhadores ficam protegidos. Soldados ociosos defendem a área e perdem o alvo quando ele some de vista.
 - Para testar sozinho, selecione soldados, ative **Treino** e toque em um ponto livre e visível do terreno. Cada tropa executa um ataque sem causar dano.
 
 ## Exploração
@@ -88,6 +111,8 @@ Da raiz do repositório, execute os comandos abaixo com Python 3.10+, Luau CLI e
 ```sh
 python3 tests/woodland.py
 luau tests/battle.luau
+luau tests/conquest.luau
+luau tests/skirmish.luau
 luau tests/worlds.luau
 luau tests/check.luau
 luau tests/controls.luau
@@ -99,6 +124,8 @@ rojo build default.project.json -o AgeOfNations.rbxlx
 ```
 
 Para testar no Studio, abra a place e use **Play**. A montagem do terreno começa após a fundação. Para verificar descoberta, use **Server & Clients** com dois clientes. Confirme que o visitante conserva o contato sem acompanhar unidades fora de visão, que o outro jogador precisa fazer a própria visita e que uma ordem de movimento não é disparada após pinça ou arraste. No emulador de dispositivos, valide a rotação da tela e o espaço para selecionar trabalhadores em zoom distante. Toque em solo livre nas quatro extremidades da tela, com zoom próximo e afastado. O marcador deve surgir no ponto tocado. Uma unidade deve parar ali e grupos se distribuir ao redor. Água, encostas e objetos bloqueados exigem uma aproximação por terra. Com nenhum objeto selecionado, o painel inferior deve sumir.
+
+Em uma rodada de teste, deixe o inimigo chegar à capital, envie defensores ao círculo e confira se o avanço pausa. Capture um posto para verificar a bandeira, a mudança de fronteira e a disponibilidade de novas construções. Repita em tela pequena, teste a confirmação de rendição e depois confira se uma nova partida começa sem vestígios no minimapa.
 
 ## Destino
 

@@ -2,6 +2,7 @@
 -- cooldown, hit point or sight information.
 local R = require(if script then game.ReplicatedStorage.Shared.Rules else "../shared/Rules")
 local Routes = require(if script then script.Parent.Routes else "./Routes")
+local C = require(if script then script.Parent.Conquest else "./Conquest")
 local Battle = {}
 
 function Battle.reserved(n)
@@ -21,7 +22,7 @@ local function visible(sim, n, t)
     if t.kind == "drill" then
         return true
     end
-    return t.owner ~= n.id and sim.players[t.owner] and t.hp and t.hp > 0 and (not t.progress or t.progress == 1)
+    return C.hostile(n, sim.players[t.owner]) and t.hp and t.hp > 0 and (not t.progress or t.progress == 1)
 end
 
 function Battle.target(sim, n, id)
@@ -80,21 +81,18 @@ local function strike(sim, u, t)
     local stats = R.jobs[u.kind]
     u.reload = sim.time + stats.cycle
     sim.shotId += 1
-    table.insert(
-        sim.shots,
-        {
-            id = sim.shotId,
-            at = sim.time,
-            source = u.id,
-            kind = u.kind,
-            x = u.x,
-            z = u.z,
-            tx = t.x,
-            tz = t.z,
-            drill = t.kind == "drill",
-            siege = t.kind == "barracks",
-        }
-    )
+    table.insert(sim.shots, {
+        id = sim.shotId,
+        at = sim.time,
+        source = u.id,
+        kind = u.kind,
+        x = u.x,
+        z = u.z,
+        tx = t.x,
+        tz = t.z,
+        drill = t.kind == "drill",
+        siege = t.progress ~= nil,
+    })
     if t.kind == "drill" then
         return
     end
@@ -104,11 +102,11 @@ local function strike(sim, u, t)
     elseif u.kind == "cavalry" and t.kind == "cannon" then
         damage = 46
     elseif u.kind == "cannon" then
-        if t.kind == "barracks" then
+        if t.progress then
             damage = 96
         end
         for _, p in sim.players do
-            if p.id == u.owner then
+            if not C.hostile(sim.players[u.owner], p) then
                 continue
             end
             for _, v in p.units do
@@ -122,7 +120,7 @@ local function strike(sim, u, t)
 end
 
 local function aimPoint(t, u)
-    if t.kind ~= "barracks" then
+    if not t.progress then
         return t.x, t.z
     end
     local w, d = R.dimension(t.kind, t.rot)
@@ -140,9 +138,8 @@ function Battle.update(sim, n, u, stop, advance, dt)
         return
     end
     if
-        not visible(sim, n, t) or (
-            u.auto and R.dist(u.auto.x, u.auto.z, t.x, t.z) > math.max(32, R.jobs[u.kind].range) ^ 2
-        )
+        not visible(sim, n, t)
+        or (u.auto and R.dist(u.auto.x, u.auto.z, t.x, t.z) > math.max(32, R.jobs[u.kind].range) ^ 2)
     then
         stop(u)
         return
@@ -152,7 +149,7 @@ function Battle.update(sim, n, u, stop, advance, dt)
     local inRange = R.dist(u.x, u.z, x, z) <= stats.range ^ 2
     if inRange and u.kind ~= "cannon" then
         -- End just outside a wall, because its footprint is itself blocked.
-        local f = if t.kind == "barracks" then 0.98 else 1
+        local f = if t.progress then 0.98 else 1
         inRange = Routes.clear(sim.map.blocked, u.x, u.z, u.x + (x - u.x) * f, u.z + (z - u.z) * f)
     end
     if inRange then
@@ -177,7 +174,7 @@ function Battle.update(sim, n, u, stop, advance, dt)
         sim.pathsLeft -= 1
         u.repath = sim.time + 0.6 + u.id % 4 * 0.1
         u.goal = { t.x, t.z }
-        u.path = Routes.find(sim.map.blocked, u, t.x, t.z, if t.kind == "barracks" then t else nil, nil, 1800)
+        u.path = Routes.find(sim.map.blocked, u, t.x, t.z, if t.progress then t else nil, nil, 1800)
         if not u.path or #u.path == 0 then
             stop(u)
             return
@@ -199,17 +196,29 @@ function Battle.finish(sim)
         t.hp = math.max(0, t.hp - amount)
         if t.hp == 0 then
             local n = sim.players[t.owner]
-            local structures = t.kind == "barracks"
+            local structures = t.progress ~= nil
             local list = if structures then n.buildings else n.units
             table.remove(list, table.find(list, t))
             if structures then
                 Routes.reserve(sim.map.blocked, t, nil)
                 sim.serial += 1
-                for _, job in t.queue do
+                if t.kind == "home" then
+                    local cap = 15
+                    for _, other in n.buildings do
+                        if other.kind == "home" and other.progress == 1 then
+                            cap += 5
+                        end
+                    end
+                    n.cap = math.min(R.maxPopulation, cap)
+                end
+                C.notify(n, "Você perdeu uma construção (" .. R.houses[t.kind].label .. ").")
+                for _, job in t.queue or {} do
                     n.cash += R.jobs[job.kind].cash
                     n.food += R.jobs[job.kind].food
                 end
-                table.clear(t.queue)
+                if t.queue then
+                    table.clear(t.queue)
+                end
             end
         end
     end

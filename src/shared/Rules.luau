@@ -8,6 +8,10 @@ local R = {
     dragThreshold = 10,
     outpostRadius = 96,
     maxPosts = 8,
+    capture = {
+        hall = { radius = 40, minimum = 3, seconds = 30 },
+        post = { radius = 28, minimum = 1, seconds = 12 },
+    },
     orderLimit = 8,
     taxRates = {
         { name = "Baixos", coins = 2, yield = 1.2 },
@@ -40,15 +44,15 @@ local R = {
     houses = {
         barracks = { label = "Quartel", w = 24, d = 16, cash = 150, stock = 135, seconds = 16, upkeep = 4, hp = 540 },
         post = { label = "Posto avançado", w = 16, d = 16, cash = 180, stock = 150, seconds = 20, upkeep = 4 },
-        sawmill = { label = "Serraria", w = 24, d = 16, cash = 100, stock = 90, seconds = 13, upkeep = 2 },
-        mine = { label = "Mina", w = 24, d = 16, cash = 100, stock = 90, seconds = 13, upkeep = 2 },
-        mill = { label = "Moinho", w = 16, d = 16, cash = 120, stock = 100, seconds = 14, upkeep = 2 },
-        market = { label = "Mercado", w = 24, d = 16, cash = 125, stock = 105, seconds = 16, upkeep = 3 },
+        sawmill = { hp = 330, label = "Serraria", w = 24, d = 16, cash = 100, stock = 90, seconds = 13, upkeep = 2 },
+        mine = { hp = 350, label = "Mina", w = 24, d = 16, cash = 100, stock = 90, seconds = 13, upkeep = 2 },
+        mill = { hp = 280, label = "Moinho", w = 16, d = 16, cash = 120, stock = 100, seconds = 14, upkeep = 2 },
+        market = { hp = 380, label = "Mercado", w = 24, d = 16, cash = 125, stock = 105, seconds = 16, upkeep = 3 },
         road = { label = "Estrada", w = 32, d = 8, cash = 10, stock = 12, seconds = 3, upkeep = 0 },
         hall = { label = "Centro da cidade", w = 32, d = 24 },
-        home = { label = "Casa", w = 16, d = 16, cash = 60, stock = 70, seconds = 10 },
-        farm = { label = "Fazenda", w = 32, d = 24, cash = 80, stock = 110, seconds = 14 },
-        depot = { label = "Centro de coleta", w = 24, d = 16, cash = 75, stock = 90, seconds = 12 },
+        home = { hp = 240, label = "Casa", w = 16, d = 16, cash = 60, stock = 70, seconds = 10 },
+        farm = { hp = 180, label = "Fazenda", w = 32, d = 24, cash = 80, stock = 110, seconds = 14 },
+        depot = { hp = 300, label = "Centro de coleta", w = 24, d = 16, cash = 75, stock = 90, seconds = 12 },
     },
     jobs = {
         musketeer = {
@@ -63,8 +67,30 @@ local R = {
             damage = 18,
             cycle = 2.0,
         },
-        cavalry = { label = "Cavalaria", cash = 90, food = 65, seconds = 12, speed = 24, sight = 96, hp = 145, range = 8, damage = 22, cycle = 1.3 },
-        cannon = { label = "Canhão", cash = 140, food = 55, seconds = 17, speed = 10, sight = 104, hp = 115, range = 85, damage = 48, cycle = 4.3 },
+        cavalry = {
+            label = "Cavalaria",
+            cash = 90,
+            food = 65,
+            seconds = 12,
+            speed = 24,
+            sight = 96,
+            hp = 145,
+            range = 8,
+            damage = 22,
+            cycle = 1.3,
+        },
+        cannon = {
+            label = "Canhão",
+            cash = 140,
+            food = 55,
+            seconds = 17,
+            speed = 10,
+            sight = 104,
+            hp = 115,
+            range = 85,
+            damage = 48,
+            cycle = 4.3,
+        },
         worker = { label = "Trabalhador", cash = 40, food = 45, seconds = 8, speed = 15, sight = 67 },
         scout = { label = "Explorador", cash = 60, food = 65, seconds = 12, speed = 25, sight = 119 },
     },
@@ -153,7 +179,7 @@ end
 function R.depth(n, x, z)
     local best = R.radius - math.sqrt(R.dist(n.x, n.z, x, z))
     for _, center in n.posts or {} do
-        best = math.max(best, R.outpostRadius - math.sqrt(R.dist(center.x, center.z, x, z)))
+        best = math.max(best, (center.radius or R.outpostRadius) - math.sqrt(R.dist(center.x, center.z, x, z)))
     end
     return best
 end

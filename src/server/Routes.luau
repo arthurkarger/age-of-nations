@@ -245,7 +245,7 @@ function Routes.find(blocked, u, x, z, object, busy, limit)
             w, d = 8, 8
         end
         gx, gz = object.x, object.z
-        if object.kind == "barracks" then
+        if R.houses[object.kind] and object.kind ~= "road" then
             gx += w % 16 / 2
             gz += d % 16 / 2
         end

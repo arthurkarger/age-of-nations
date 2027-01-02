@@ -351,9 +351,9 @@ function L.update(s)
         return
     end
     for i, v in s.borders do
-        local p = borders[i] or A.block(scenery, "Fronteira", 0, 0, 0, 0.8, 0.14, 10, "FFFFFF", M.Neon)
+        local p = borders[i] or A.block(scenery, "Fronteira", 0, 0, 0, 1.13, 0.17, 10.2, "FFFFFF", M.Neon)
         p.Color = C(R.colors[v[4]])
-        p.Transparency = 0.3
+        p.Transparency = 0.2
         p.CastShadow = false
         p.CFrame = F(v[1], math.max(-4, L.height(v[1], v[2])) + 0.24, v[2]) * T(0, -v[3], 0)
         borders[i] = p
@@ -361,5 +361,22 @@ function L.update(s)
     for j = #borders, #s.borders + 1, -1 do
         table.remove(borders):Destroy()
     end
+end
+function L.reset()
+    -- Only the client-created game board occupies Terrain in this place.
+    land:Clear()
+    for _, item in scenery:GetChildren() do
+        if item.Name ~= "Terra incognita" then
+            item:Destroy()
+        end
+    end
+    for _, cache in { spans, details, borders, L.data, L.biomes, L.seen, L.nodes, L.resources, L.props, L.colors } do
+        table.clear(cache)
+    end
+    Wildlife.draw(L)
+    Frontier.reset()
+    markerDeadline = nil
+    L.structures = {}
+    wind.Volume, water.Volume = 0, 0
 end
 return L

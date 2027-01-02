@@ -7,6 +7,28 @@ function D.site(sim, n, kind, x, z, rot)
         return err
     end
     local w, d = R.dimension(kind, rot)
+    -- A captured outpost can overlap its former owner's territory. The
+    -- strongest local claim wins, with no building on a disputed footprint.
+    for _, p in sim.players do
+        if p == n then
+            continue
+        end
+        for _, b in p.buildings do
+            local a, c = R.dimension(b.kind, b.rot)
+            local gap = if kind == "road" or b.kind == "road" then 0 else 8
+            if math.abs(x - b.x) < (w + a) / 2 + gap and math.abs(z - b.z) < (d + c) / 2 + gap then
+                return "Outra construção ocupa a área."
+            end
+        end
+        for _, dx in { -w / 2, 0, w / 2 } do
+            for _, dz in { -d / 2, 0, d / 2 } do
+                local theirs = R.depth(p, x + dx, z + dz)
+                if theirs >= 0 and theirs >= R.depth(n, x + dx, z + dz) then
+                    return "Território de outra nação."
+                end
+            end
+        end
+    end
     local level = R.foundation(sim.map.sectors, x, z, w, d)
     if not level then
         return "Escolha um terreno seco e plano."
@@ -33,7 +55,10 @@ end
 
 function D.complete(sim, n, b)
     if b.kind == "post" then
-        table.insert(n.posts, { x = b.x, z = b.z })
+        table.insert(
+            n.posts,
+            { id = b.id, x = b.x, z = b.z, radius = if b.province then R.radius else R.outpostRadius }
+        )
         sim.boundaries += 1
     elseif b.kind == "home" then
         n.cap = math.min(n.cap + 5, R.maxPopulation)

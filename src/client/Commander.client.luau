@@ -29,6 +29,7 @@ local function send(o)
     if
         o.op == "move"
         or o.op == "attack"
+        or o.op == "capture"
         or o.op == "drill"
         or o.op == "gather"
         or o.op == "assist"
@@ -73,6 +74,10 @@ local function refresh()
         return
     end
     local selected = building and S.buildings[building]
+    if selected and selected.b.owner ~= state.nation.id then
+        selected = nil
+        building = nil
+    end
     if ghost then
         local info = ghost.error or R.explanation[ghost.kind]
         H.commands(
@@ -85,7 +90,7 @@ local function refresh()
         H.commands("", "", {}, "pick")
     elseif selected then
         local b = selected.b
-        local name = R.houses[b.kind].label
+        local name = if b.province then "Província" else R.houses[b.kind].label
         if b.kind == "hall" then
             local note = if state.queue > 0
                 then "Fila  " .. state.queue .. "    •    " .. state.training .. " s"
@@ -103,17 +108,26 @@ local function refresh()
             H.commands(
                 name,
                 note,
-                { { "Mosqueteiro", "train", "musketeer", true }, { "Cavalaria", "train", "cavalry" }, {
-                    "Canhão",
-                    "train",
-                    "cannon",
-                } },
+                {
+                    { "Mosqueteiro", "train", "musketeer", true },
+                    { "Cavalaria", "train", "cavalry" },
+                    {
+                        "Canhão",
+                        "train",
+                        "cannon",
+                    },
+                },
                 "barracks"
             )
         elseif b.progress == 100 and b.kind == "market" then
             H.commands(name, R.explanation.market, { { "Vender 50", "sell", b.id, true } }, "market" .. b.id)
         else
             local info = if b.progress < 100 then "Envie trabalhadores para terminar a obra." else R.explanation[b.kind]
+            if b.siege then
+                info = "Ocupação inimiga em " .. b.siege.percent .. "%. Envie tropas para defender."
+            elseif b.province then
+                info = "Antiga capital conquistada. Defenda este posto para manter a região."
+            end
             H.commands(name .. (if b.progress < 100 then "  " .. b.progress .. "%" else ""), info, {}, "info")
         end
     elseif next(selection) then
@@ -146,18 +160,13 @@ local function refresh()
             elseif queued > 0 then
                 status = "Fila " .. queued .. "/" .. R.orderLimit
             end
-            H.commands(
-                if count == 1 then R.jobs[first.kind].label else count .. " tropas",
-                status,
-                {
-                    { R.formations[formation], "formation" },
-                    { "Todos", "army" },
-                    { "Treino", "drill", nil, practice },
-                    { "Fila", "enqueue", nil, enqueue },
-                    { "Parar", "stop" },
-                },
-                "army"
-            )
+            H.commands(if count == 1 then R.jobs[first.kind].label else count .. " tropas", status, {
+                { R.formations[formation], "formation" },
+                { "Todos", "army" },
+                { "Treino", "drill", nil, practice },
+                { "Fila", "enqueue", nil, enqueue },
+                { "Parar", "stop" },
+            }, "army")
             return
         end
         local caption = if count == 1
@@ -194,6 +203,14 @@ local function move(x, z)
     previous = nil
 end
 local function action(op, id)
+    if op == "replay" then
+        send({ op = "replay" })
+        return
+    end
+    if op == "surrender" or op == "war" or op == "ally" then
+        send({ op = op, id = id, confirm = true })
+        return
+    end
     if not state then
         return
     end
@@ -332,6 +349,14 @@ local function hit(pos, right, touch)
     end
     local id = unitAt(pos, touch, armed, right)
     if id and not S.units[id].own then
+        if S.units[id].u.relation ~= "war" then
+            H.note(
+                if S.units[id].u.relation == "ally"
+                    then "Essa tropa é aliada."
+                    else "País neutro. Visite a nação para declarar guerra."
+            )
+            return
+        end
         send({ op = "attack", id = id, ids = ids() })
         S.ping(S.units[id].point.X, S.units[id].point.Z, true)
         previous = nil
@@ -354,11 +379,36 @@ local function hit(pos, right, touch)
     end
     previous = nil
     local targetType, targetId = S.target(pos)
-    if armed and targetType == "building" then
-        local item = S.buildings[targetId]
-        local b = item and item.b
-        if b and b.owner ~= state.nation.id and b.kind == "barracks" then
-            send({ op = "attack", id = targetId, ids = ids() })
+    if armed and (not targetType or targetType == "building") then
+        for _, b in state.buildings do
+            if b.owner == state.nation.id or b.kind == "road" then
+                continue
+            end
+            local w, d = R.dimension(b.kind, b.rot)
+            if targetId ~= b.id and (targetType or math.abs(x - b.x) > w / 2 or math.abs(z - b.z) > d / 2) then
+                continue
+            end
+            if b.relation ~= "war" then
+                H.note(
+                    if b.relation == "ally"
+                        then "Essa construção é aliada."
+                        else "Visite esse país e abra Nações para declarar guerra."
+                )
+                return
+            end
+            if b.progress < 100 then
+                H.note("A obra ainda não foi concluída.")
+                return
+            end
+            local rule = R.capture[b.kind]
+            if rule then
+                H.note(
+                    if b.kind == "hall"
+                        then "Mantenha 3 tropas perto da capital por 30 s. Afaste os defensores."
+                        else "Mantenha 1 tropa junto ao posto por 12 s. Afaste os defensores."
+                )
+            end
+            send({ op = if rule then "capture" else "attack", id = b.id, ids = ids() })
             S.ping(b.x, b.z, true)
             return
         end
@@ -544,6 +594,22 @@ end)
 Land.init()
 H.init(action, send)
 remote.OnClientEvent:Connect(function(kind, s)
+    if kind == "result" or kind == "reset" then
+        clear()
+        mouseStart, rightStart = nil, nil
+        rectangle.Visible = false
+        table.clear(touches)
+        state = nil
+        if kind == "result" then
+            H.result(s)
+        else
+            S.reset()
+            Land.reset()
+            H.commands("", "", {}, "empty")
+            H.reset()
+        end
+        return
+    end
     if kind == "motion" then
         S.motion(s)
         return

@@ -4,7 +4,10 @@ local Routes = require(if script then script.Parent.Routes else "./Routes")
 local Vision = require(if script then script.Parent.Vision else "./Vision")
 local D = require(if script then script.Parent.Development else "./Development")
 local Combat = require(if script then script.Parent.Combat else "./Combat")
+local C = require(if script then script.Parent.Conquest else "./Conquest")
+local AI = require(if script then script.Parent.Strategist else "./Strategist")
 local Sim = {}
+Sim.populate = AI.populate
 Sim.__index = Sim
 Sim.snapshot = Vision.snapshot
 
@@ -13,6 +16,7 @@ function Sim.new(random, seed)
         map = Atlas.new(seed or (random and random:NextInteger(1, 10000000))),
         random = random,
         players = {},
+        results = {},
         time = 0,
         serial = 0,
         shots = {},
@@ -76,6 +80,20 @@ function Sim:found(id, leader, name, flag, culture)
             table.insert(available, i)
         end
     end
+    -- Keep human seats available as friends arrive, even after AI creation.
+    if #available == 0 and self.campaign and not self.spawningBot then
+        local candidate
+        for _, p in self.players do
+            if p.bot and (not candidate or (candidate.ally and not p.ally)) then
+                candidate = p
+            end
+        end
+        if candidate then
+            local seat = candidate.seat
+            self:remove(candidate.id)
+            table.insert(available, seat)
+        end
+    end
     local index = if self.random and #available > 1 then self.random:NextInteger(1, #available) else 1
     local seat = available[index]
     local at = seat and self.map.seats[seat]
@@ -91,6 +109,8 @@ function Sim:found(id, leader, name, flag, culture)
         flag = flag,
         culture = culture,
         seat = seat,
+        founded = self.time,
+        wars = {},
         x = x,
         z = z,
         cash = 1000,
@@ -116,6 +136,13 @@ function Sim:found(id, leader, name, flag, culture)
         unit(self, n, "worker", x + j * 8 + 4, z + 20)
     end
     unit(self, n, "scout", x + 36, z + 12)
+    if not self.spawningBot then
+        for _, p in self.players do
+            if not p.bot and p.ally then
+                C.declare(self, p, n)
+            end
+        end
+    end
     return n
 end
 function Sim:remove(id)
@@ -131,6 +158,9 @@ function Sim:remove(id)
         end
     end
     for _, b in p.buildings do
+        if b.province then
+            self.reserved[b.province] = false
+        end
         if b.hp then
             b.hp = 0
         end
@@ -141,6 +171,19 @@ function Sim:remove(id)
     self.serial += 1
     for _, n in self.players do
         n.contacts[id] = nil
+        n.wars[id] = nil
+        if n.bot then
+            n.bot.memory[id] = nil
+            if n.bot.target == id then
+                n.bot.target = nil
+                table.clear(n.bot.squad)
+                n.bot.nextWave = self.time + 38
+            end
+        end
+        if n.ally == id then
+            n.ally = nil
+            C.notify(n, "A nação aliada deixou a partida.")
+        end
     end
 end
 
@@ -187,6 +230,10 @@ local function deliver(sim, n, u)
     return go(sim, u, "drop", best)
 end
 local function work(sim, n, u, node)
+    if node.kind == "farm" and (node.hp <= 0 or node.owner ~= n.id) then
+        stop(u)
+        return false
+    end
     if u.load > 0 then
         u.resume = node
         return deliver(sim, n, u)
@@ -281,6 +328,9 @@ local function submit(sim, n, u, job, append, fromQueue)
     end
     stop(u)
     local b = job.object
+    if job.op == "assist" and (b.owner ~= n.id or b.hp == 0) then
+        return false
+    end
     if job.op == "attack" then
         u.job, u.target = "attack", b
         return true
@@ -298,6 +348,22 @@ local function submit(sim, n, u, job, append, fromQueue)
     return false
 end
 function Sim:order(n, o)
+    if self.finished or self.players[n.id] ~= n then
+        return "Partida encerrada."
+    end
+    if o.op == "surrender" then
+        if o.confirm ~= true then
+            return "Confirme a rendição."
+        end
+        C.surrender(self, n)
+        C.check(self)
+        return nil
+    elseif o.op == "ally" or o.op == "war" then
+        if type(o.id) ~= "number" then
+            return "Escolha uma nação."
+        end
+        return C.relate(self, n, o.op, o.id)
+    end
     local k = o.kind
     if o.op == "tax" then
         if type(k) ~= "number" or k % 1 ~= 0 or not R.taxRates[k] then
@@ -334,7 +400,7 @@ function Sim:order(n, o)
         table.insert(queue, { kind = k, time = cost.seconds })
         return nil
     end
-    local combatOrder = o.op == "attack" or o.op == "drill"
+    local combatOrder = o.op == "attack" or o.op == "drill" or o.op == "capture"
     local list = selected(n, o.ids, not combatOrder and o.op ~= "move" and o.op ~= "stop")
     if combatOrder then
         for j = #list, 1, -1 do
@@ -354,7 +420,23 @@ function Sim:order(n, o)
             end
         end
     end
-    if combatOrder then
+    if o.op == "capture" then
+        for _, p in self.players do
+            if not C.hostile(n, p) then
+                continue
+            end
+            for _, b in p.buildings do
+                if b.id == o.id and b.progress == 1 and R.capture[b.kind] and n.view[R.tile(b.x, b.z)] then
+                    local army = {}
+                    for _, u in list do
+                        table.insert(army, u.id)
+                    end
+                    return self:order(n, { op = "move", ids = army, x = b.x, z = b.z, append = append })
+                end
+            end
+        end
+        return "Escolha um posto ou uma capital inimiga à vista."
+    elseif combatOrder then
         local target
         if
             o.op == "drill"
@@ -370,7 +452,7 @@ function Sim:order(n, o)
         if not target then
             return if o.op == "drill"
                 then "Escolha um chão livre e visível."
-                else "Escolha uma tropa ou um quartel inimigo à vista."
+                else "Escolha uma tropa ou uma construção inimiga à vista."
         end
         for _, u in list do
             submit(self, n, u, { op = "attack", object = target }, append)
@@ -555,6 +637,13 @@ local function update(sim, n, u, dt)
         Combat.update(sim, n, u, stop, advance, dt)
         return
     end
+    if u.target and u.target.progress and (u.target.owner ~= n.id or u.target.hp == 0) then
+        stop(u)
+        if u.load > 0 then
+            deliver(sim, n, u)
+        end
+        return
+    end
     if u.path then
         advance(sim, u, dt)
         return
@@ -611,11 +700,14 @@ local function update(sim, n, u, dt)
     end
 end
 function Sim:step(dt)
-    if not next(self.players) then
+    if self.finished or not next(self.players) then
         return
     end
     self.time += dt
     Combat.begin(self)
+    if self.campaign then
+        AI.step(self)
+    end
     for _, n in self.players do
         D.tick(n, dt)
         recruit(self, n, n, n.queue, dt)
@@ -632,5 +724,6 @@ function Sim:step(dt)
         end
     end
     Combat.finish(self)
+    C.step(self, dt)
 end
 return Sim
