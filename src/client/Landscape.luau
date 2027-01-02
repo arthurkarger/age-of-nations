@@ -98,10 +98,10 @@ function L.init()
     sun.Ambient = C("585970")
     sun.OutdoorAmbient = C("858F99")
     sun.EnvironmentDiffuseScale = 0.35
-    sun.EnvironmentSpecularScale = 0.28
+    sun.EnvironmentSpecularScale = 0.20
     local light = Instance.new("ColorCorrectionEffect")
-    light.Contrast = 0.042
-    light.Saturation = 0.045
+    light.Contrast = 0.025
+    light.Saturation = 0.005
     light.TintColor = C("FFF5E3")
     light.Parent = sun
     land.WaterColor = C("367883")
@@ -111,9 +111,9 @@ function L.init()
     land.WaterWaveSpeed = 9
     for mat, hex in
         {
-            [M.Grass] = "819C58",
+            [M.Grass] = "829B60",
             [M.Ground] = "AB8554",
-            [M.LeafyGrass] = "627E42",
+            [M.LeafyGrass] = "708B50",
             [M.Sand] = "C7B58B",
             [M.Rock] = "85857D",
             [M.Slate] = "42534E",
@@ -214,8 +214,15 @@ local function removeDetail(t)
         details[t] = nil
     end
 end
-local function spawnResource(n)
-    local model = Nature.make(n, L.height(n.x, n.z))
+local markerDeadline
+local function spawnResource(n, ready)
+    local model, root = Nature.make(n, L.height(n.x, n.z))
+    local previous = L.props[n.id]
+    if previous then
+        previous:Destroy()
+    end
+    n.root = root
+    n.pendingMesh = not ready
     model.Parent = scenery
     L.props[n.id] = model
 end
@@ -229,7 +236,7 @@ local function forget(t)
     end
     L.resources[t] = nil
 end
--- Only animate a few crowns near the current camera. The tree bases do not move.
+-- Tilt a few nearby trees around their planted roots.
 local windTime = 0
 function L.breeze(dt, focus)
     windTime += dt
@@ -239,6 +246,7 @@ function L.breeze(dt, focus)
     windTime = 0
     -- Upper bounds on new props per frame prevent a minimap jump from
     -- rebuilding distant meadows and forests in a single frame.
+    local ready = Nature.ready()
     local count = 0
     local budget = 8
     local river = 0
@@ -250,7 +258,7 @@ function L.breeze(dt, focus)
         end
         if distance > 210 ^ 2 then
             removeDetail(tile)
-        elseif not details[tile] and distance < 160 ^ 2 and budget > 0 then
+        elseif ready and not details[tile] and distance < 160 ^ 2 and budget > 0 then
             details[tile] = Nature.scatter(tile, x, z, L.height, homeX, homeZ)
             details[tile].Parent = scenery
             budget -= 1
@@ -263,28 +271,21 @@ function L.breeze(dt, focus)
         water.Volume += (river * 0.085 - water.Volume) * 0.2
     end
     local remaining = 25
+    local canSpawn = ready or (markerDeadline and t >= markerDeadline)
     for id, node in L.nodes do
         local d = R.dist(focus.X, focus.Z, node.x, node.z)
         if d > (range + 55) ^ 2 and L.props[id] then
             L.props[id]:Destroy()
             L.props[id] = nil
-            node.crown = nil
-        elseif d < range ^ 2 and not L.props[id] and remaining > 0 then
-            spawnResource(node)
+            node.root = nil
+        elseif canSpawn and d < range ^ 2 and remaining > 0 and (not L.props[id] or (ready and node.pendingMesh)) then
+            spawnResource(node, ready)
             remaining -= 1
         end
-        if L.props[id] and count < 36 and node.kind == "tree" and d < 116 ^ 2 then
-            local crown = node.crown
-            if not crown then
-                local model = L.props[id]
-                crown = model:FindFirstChild("Crown")
-                if not crown then
-                    continue
-                end
-                node.crown = crown
-                node.crownCF = crown.CFrame
-            end
-            crown.CFrame = node.crownCF * F(0.18 * math.sin(t * 1.65 + id), 0, 0.09 * math.sin(t + id))
+        if node.root and L.props[id] and count < 36 and d < 116 ^ 2 then
+            local phase = 1.45 * t + node.x * 0.044 + node.z * 0.031
+            local tilt = T(0.005 * math.cos(phase), 0, 0.009 * math.sin(phase + id % 5 * 0.31))
+            L.props[id]:PivotTo(node.root * tilt)
             count += 1
         end
     end
@@ -311,14 +312,18 @@ function L.update(s)
         forget(id)
         paint(id)
     end
+    local ready = Nature.ready()
+    if #s.nodes > 0 and not markerDeadline then
+        markerDeadline = os.clock() + 2
+    end
     for _, v in s.nodes do
         local t, nodes = v[1], v[2]
         forget(t)
         L.resources[t] = nodes
         for _, n in nodes do
             L.nodes[n.id] = n
-            if R.dist(n.x, n.z, homeX, homeZ) < 132 ^ 2 then
-                spawnResource(n)
+            if ready and R.dist(n.x, n.z, homeX, homeZ) < 132 ^ 2 then
+                spawnResource(n, ready)
             end
         end
     end

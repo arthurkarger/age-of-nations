@@ -1,4 +1,4 @@
-# Age of Nations · 0.2.0 | Fronteiras e economia
+# Age of Nations · 0.2.1 | Bosques do Vale
 
 RTS multiplayer para Roblox. O Vale dos Três Vaus é um mapa fictício fixo de 2.048 × 2.048 studs com seis locais de fundação sorteados por servidor. A partida começa em 1800. O relógio avança um ano a cada 90 segundos, sem desbloqueios tecnológicos nesta versão.
 
@@ -49,13 +49,25 @@ O posto deve ficar nos últimos 40 studs do lado interno da fronteira. Ao ser co
 
 ## Modelos de vegetação
 
-O arquivo `src/client/BotanicalModels.luau` contém as formas, cores e transformações de sete modelos criados com Blender. O cliente recompõe as peças com materiais nativos e varia a rotação, a escala e a espécie. Os detalhes de solo aparecem perto da câmera. Para regenerar o arquivo com Blender 4.3, execute `blender -b --factory-startup --python-exit-code 1 -P tools/blender_nature.py`. Acrescente `-- --preview` para renderizar o conjunto em `../flora.png`.
+O [conjunto do vale](assets/NaturePreview.png) tem quatro árvores, dois afloramentos e cinco plantas. As 11 malhas usam a mesma textura de 1024 × 1024. A [prévia aérea](assets/GrovePreview.png) foi renderizada no Blender com o ângulo da câmera inicial e o espaçamento do mapa. A luz e o terreno no Roblox podem diferir.
+
+O servidor carrega o modelo aprovado `126343816324244` em `WoodlandLoader`. O cliente escolhe a espécie pela posição e pelo identificador do recurso. Apenas madeira e pedra recebem toques. Se a importação atrasar, marcadores temporários permitem coletar e são trocados pelas malhas quando chegam.
+
+Para recriar os arquivos no Blender 4.3, execute os comandos a seguir.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P tools/nature_mesh.py
+blender -b --factory-startup --python-exit-code 1 -P tools/preview_nature.py
+```
+
+O primeiro comando gera `assets/AON_Nature.glb` e as medidas em `src/shared/Woodland.luau`. O segundo reabre o GLB e verifica as malhas e o mapa de textura. Na main, envie primeiro o GLB e as prévias. Após a aprovação pelo fluxo Nature model, atualize o ID no carregador e envie as medidas junto com o código da place.
 
 ## Validação
 
-Da raiz do repositório, execute os comandos abaixo com Luau CLI e Rojo disponíveis.
+Da raiz do repositório, execute os comandos abaixo com Python 3.10+, Luau CLI e Rojo disponíveis.
 
 ```sh
+python3 tests/woodland.py
 luau tests/check.luau
 luau tests/controls.luau
 luau tests/crossings.luau
