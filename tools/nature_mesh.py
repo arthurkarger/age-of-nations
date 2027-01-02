@@ -106,7 +106,14 @@ tiles = [
 atlas = np.ones((4*N, 4*N, 4), np.float32)
 for i, tile in enumerate(tiles):
     row, col = divmod(i, 4)
-    atlas[N*row:N*(row+1), N*col:N*(col+1), :3] = np.clip(tile/255,0,1)
+    if row < 3:
+        atlas[N*row:N*(row+1), N*col:N*(col+1), :3] = np.clip(tile/255,0,1)
+    else:
+        atlas[768:896,N*col:N*(col+1),:3]=np.clip(tile[::2]/255,0,1)
+for i,(a,b) in enumerate([('542E21','B2673A'),('15161C','362C2B'),('BFA178','FFEBC2'),('342322','785036'),
+                          ('79522B','E4B25A'),('262F37','657078'),('87502E','CA9050'),('661F24','AC3D31')]):
+    tone=mix(a,b,.1+.78*y+.045*noise(16)+.017*noise(54))
+    atlas[896:,128*i:128*(i+1),:3]=tone[::2,::2]/255
 img = bpy.data.images.new('Vale • bosque', 4*N, 4*N, alpha=False)
 img.pixels.foreach_set(atlas.ravel())
 with tempfile.TemporaryDirectory() as tmp:
@@ -131,7 +138,12 @@ def face(indices, coords, tile, smooth=False):
     faces.append(indices)
     shading.append(smooth)
     for u,v in coords:
-        uv.append(((tile%4+.065+u*.87)/4,(tile//4+.065+v*.87)/4))
+        if tile>=16:
+            uv.append(((tile-16+.09+u*.82)/8,(7.09+v*.82)/8))
+        elif tile>=12:
+            uv.append(((tile%4+.065+u*.87)/4,(6.09+v*.82)/8))
+        else:
+            uv.append(((tile%4+.065+u*.87)/4,(tile//4+.065+v*.87)/4))
 
 
 def loft(rings, tile, smooth=False, profile=None):
@@ -373,6 +385,11 @@ for key,x_pos in [('granite',-17),('slate',17)]:
 for key,x_pos in [('reeds',-9),('fern',-4),('heather',1),('bloom',6),('meadow',10)]:
     understory(key)
     finish(key,x_pos,-7)
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0,str(root/'tools'))
+from field_art import make_models
+make_models(loft,stem,finish)
 bpy.ops.export_scene.gltf(filepath=str(root/'assets/AON_Nature.glb'),export_format='GLB',export_image_format='AUTO')
 # Ground pivots in Roblox axes, independent of the importer scale.
 with (root/'src/shared/Woodland.luau').open('w') as f:

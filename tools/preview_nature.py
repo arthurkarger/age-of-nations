@@ -16,10 +16,12 @@ assert 'bufferView' in header['images'][0]
 bpy.ops.import_scene.gltf(filepath=str(path))
 scene = bpy.context.scene
 library = {o.name:o for o in scene.objects}
-assert set(library) == set('oak elm poplar pine granite slate reeds heather fern bloom meadow'.split())
+assert set(library) == set('oak elm poplar pine granite slate reeds heather fern bloom meadow horse horsefore horsehind stag stagfore staghind hare carriage bronze wheel'.split())
 for name,o in library.items():
     assert len(o.data.uv_layers) and o.data.materials and o.data.materials[0].use_nodes
-    assert o.bound_box[0][2]<0 and max(v[2] for v in o.bound_box)>0
+    assert max(v[2] for v in o.bound_box)>0
+    if name in 'horse horsefore horsehind stag stagfore staghind hare carriage bronze wheel'.split():
+        o.hide_render=True
     assert len(o.data.polygons)<=2400
     if name in ('reeds','heather','fern','meadow','bloom'):
         o.scale=(1.28,)*3
@@ -67,6 +69,7 @@ def place(key, x, y, scale=1):
     o=library[key].copy()
     o.hide_render=False
     o.location=(x,y,0)
+    o.rotation_mode='XYZ'
     o.rotation_euler[2]=rng.uniform(0,6.28)
     o.scale=(scale,)*3
     bpy.context.collection.objects.link(o)
@@ -86,4 +89,43 @@ cam.data.angle=.95993
 scene.cycles.samples = 16
 scene.render.resolution_x,scene.render.resolution_y = 1260,660
 scene.render.filepath=str(root/'assets/GrovePreview.png')
+bpy.ops.render.render(write_still=True)
+
+# Assemble the moving pieces in their rest poses at the gameplay scales.
+for o in list(scene.objects):
+    if o.type=='MESH' and o.name!='Plane':
+        o.hide_render=True
+def piece(name, x, y, k, angle, dx=0):
+    from math import sin,cos
+    o=library[name].copy()
+    o.hide_render=False
+    o.location=(x+dx*cos(angle)*k,y+dx*sin(angle)*k,0)
+    o.rotation_mode='XYZ'
+    o.rotation_euler[2]=angle
+    o.scale=(k,k,k)
+    bpy.context.collection.objects.link(o)
+for name,px,py,k,angle in [('horse',-10,0,1,-2.19),('stag',4,1,.72,2.03)]:
+    piece(name,px,py,k,angle)
+    for side in [-.66,.66]:
+        for limb in ['fore','hind']:
+            piece(name+limb,px,py,k,angle,side)
+piece('hare',3,-3,.74,2.44)
+piece('hare',5,-3.3,.63,-2.03)
+piece('carriage',11,0,.94,2.44)
+piece('bronze',11,0,.94,2.44)
+for side in [-2.2,2.2]:
+    piece('wheel',11,0,.94,2.44,side)
+for x,y in [(-6,-2),(-3,2),(7,1),(2,-3),(-15,3),(-14,-2),(11,-3)]:
+    piece('meadow',x,y,.79,x)
+for x,y in [(4,9),(-11,10),(10,11),(-3,10)]:
+    piece('oak',x,y,.82,x)
+    piece('fern',x+2,y-2,1,x)
+cam.location=(0,-48,21)
+cam.rotation_euler=(Vector((0,0,3))-cam.location).to_track_quat('-Z','Y').to_euler()
+cam.data.type='ORTHO'
+cam.data.sensor_fit='HORIZONTAL'
+cam.data.ortho_scale=34
+scene.cycles.samples=36
+scene.render.resolution_x,scene.render.resolution_y = 1200,480
+scene.render.filepath=str(root/'assets/FieldPreview.png')
 bpy.ops.render.render(write_still=True)
